@@ -52,14 +52,31 @@ async function fetchTutorials() {
       uploaded_at,
       created_at,
       processing_status,
-      kind,
-      courses:course_id ( id, course_name, course_code )
+      kind
     `)
     .eq('kind', 'tutorial')
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  return data || [];
+  const rows = data || [];
+
+  const courseIds = [...new Set(rows.map((r) => r.course_id).filter(Boolean))];
+  if (courseIds.length === 0) return rows;
+
+  const { data: coursesData } = await supabase
+    .from('courses')
+    .select('id, course_name, course_code')
+    .in('id', courseIds);
+
+  const courseMap = {};
+  for (const c of coursesData || []) {
+    courseMap[c.id] = c;
+  }
+
+  return rows.map((r) => ({
+    ...r,
+    courses: r.course_id ? (courseMap[r.course_id] || null) : null,
+  }));
 }
 
 async function fetchPublicNames(ids) {

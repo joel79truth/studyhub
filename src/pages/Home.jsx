@@ -803,17 +803,19 @@ const Home = () => {
         const semNum = Math.min(8, Math.max(1, parseInt(pendingSem, 10) || 1));
         const effectiveProg = resolveEffectiveProgram(pendingProg, semNum, yrNum);
         const displayName = authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Student';
-        await supabase.from('profiles').upsert({
-          id: authUser.id,
-          program: effectiveProg,
-          year_of_study: yrNum,
-          semester: semNum,
-          role: 'Student',
-          profile_complete: true,
-          email: authUser.email,
-          name: displayName,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'id' }).catch(() => {});
+        try {
+          await supabase.from('profiles').upsert({
+            id: authUser.id,
+            program: effectiveProg,
+            year_of_study: yrNum,
+            semester: semNum,
+            role: 'Student',
+            profile_complete: true,
+            email: authUser.email,
+            name: displayName,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'id' });
+        } catch {}
         await supabase.auth.updateUser({
           data: {
             program: effectiveProg,

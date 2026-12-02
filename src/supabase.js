@@ -15,5 +15,17 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 
 export function normalizeSupabaseUrl(url) {
   if (!url || typeof url !== 'string') return url;
-  return url.replace(/qosudbigoxwzbdqkdecz\.supabase\.co/g, 'hlxoojajdzsjietcwvop.supabase.co');
+  let normalized = url.replace(/qosudbigoxwzbdqkdecz\.supabase\.co/g, 'hlxoojajdzsjietcwvop.supabase.co');
+  if (normalized.includes('/storage/v1/object/')) {
+    const queryIdx = normalized.search(/[?#]/);
+    const base = queryIdx === -1 ? normalized : normalized.slice(0, queryIdx);
+    const suffix = queryIdx === -1 ? '' : normalized.slice(queryIdx);
+    let fixedBase = base;
+    // Unwrap double/multi-encoded %25XX sequences (e.g. %2520 -> %20, %252F -> %2F)
+    for (let i = 0; i < 3 && /%25[0-9A-Fa-f]{2}/.test(fixedBase); i++) {
+      fixedBase = fixedBase.replace(/%25([0-9A-Fa-f]{2})/g, '%$1');
+    }
+    normalized = fixedBase + suffix;
+  }
+  return normalized;
 }

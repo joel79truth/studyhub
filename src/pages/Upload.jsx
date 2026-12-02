@@ -27,6 +27,7 @@ import { cleanPhoto, buildA4PdfFromPages, warmScannerWorker } from '../services/
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { generateFileThumbnail } from '../utils/thumbnailHelper';
 import { showNotificationBanner } from '../utils/notificationBannerService';
+import InAppCameraModal from '../components/InAppCameraModal';
 import appLogo from '/images/luanar7.png';
 
 // Storage keys so lecturer form details survive tab switches, camera round-trips, or mobile restarts
@@ -135,6 +136,7 @@ export default function Upload({ isAdminMode = false }) {
   const [compilingPdf, setCompilingPdf] = useState(false);
   const [scannerNotice, setScannerNotice] = useState('');
   const [previewModal, setPreviewModal] = useState(null); // { title, src, subtitle }
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [noticeBanner, setNoticeBanner] = useState(null); // { type, text }
 
@@ -612,6 +614,15 @@ export default function Upload({ isAdminMode = false }) {
       processScannerImages(picked);
     }
   };
+
+  const openInAppCamera = useCallback(() => {
+    if (scannedPagesRef.current.length >= MAX_SCANNED_PAGES) {
+      setScannerNotice(`Maximum ${MAX_SCANNED_PAGES} pages per paper. Remove a page or combine current pages first.`);
+      return;
+    }
+    setScannerNotice('');
+    setCameraOpen(true);
+  }, []);
 
   const handleReplaceQueueItem = (itemId, e) => {
     e.stopPropagation();
@@ -1095,21 +1106,16 @@ export default function Upload({ isAdminMode = false }) {
                     </p>
                   </div>
 
-                  {/* Direct-tap input overlays prevent Android WebView synthetic-click page reloads */}
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <div className="relative overflow-hidden inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-bold py-2.5 px-3.5 rounded-xl shadow-xs cursor-pointer min-h-[40px] flex-1 sm:flex-none">
+                    <button
+                      type="button"
+                      onClick={openInAppCamera}
+                      aria-label="Take a picture with camera"
+                      className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-bold py-2.5 px-3.5 rounded-xl shadow-xs cursor-pointer min-h-[40px] flex-1 sm:flex-none"
+                    >
                       <Camera size={15} />
                       <span>Take Picture</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        aria-label="Take a picture with camera"
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={handleCameraInputChange}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                      />
-                    </div>
+                    </button>
 
                     <div className="relative overflow-hidden inline-flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold py-2.5 px-3 rounded-xl border border-slate-200 cursor-pointer min-h-[40px] flex-1 sm:flex-none">
                       <ImageIcon size={15} />
@@ -1143,22 +1149,18 @@ export default function Upload({ isAdminMode = false }) {
 
                 {scannedPages.length === 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="relative overflow-hidden border-2 border-dashed border-indigo-200 hover:border-indigo-400 rounded-2xl p-6 text-center cursor-pointer hover:bg-indigo-50/40 transition-colors flex flex-col items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={openInAppCamera}
+                      aria-label="Take a picture of exam page"
+                      className="border-2 border-dashed border-indigo-200 hover:border-indigo-400 rounded-2xl p-6 text-center cursor-pointer hover:bg-indigo-50/40 transition-colors flex flex-col items-center justify-center"
+                    >
                       <div className="w-11 h-11 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center mb-2.5">
                         <Camera size={21} />
                       </div>
                       <span className="text-xs font-bold text-slate-800">Take a Picture</span>
-                      <span className="text-[11px] text-slate-500 mt-1">Opens device camera directly</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        aria-label="Take a picture of exam page"
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={handleCameraInputChange}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                      />
-                    </div>
+                      <span className="text-[11px] text-slate-500 mt-1">Opens camera inside StudyHub</span>
+                    </button>
 
                     <div className="relative overflow-hidden border-2 border-dashed border-slate-200 hover:border-indigo-300 rounded-2xl p-6 text-center cursor-pointer hover:bg-slate-50 transition-colors flex flex-col items-center justify-center">
                       <div className="w-11 h-11 bg-slate-100 text-slate-700 rounded-full flex items-center justify-center mb-2.5">
@@ -1331,19 +1333,15 @@ export default function Upload({ isAdminMode = false }) {
                       <div className="flex items-center gap-2">
                         {scannedPages.length < MAX_SCANNED_PAGES && (
                           <>
-                            <div className="relative overflow-hidden inline-flex items-center justify-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-2.5 rounded-xl cursor-pointer min-h-[40px]">
+                            <button
+                              type="button"
+                              onClick={openInAppCamera}
+                              aria-label="Take another picture"
+                              className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-2.5 rounded-xl cursor-pointer min-h-[40px]"
+                            >
                               <Camera size={14} />
                               <span>Add Photo</span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                aria-label="Take another picture"
-                                onClick={(e) => e.stopPropagation()}
-                                onChange={handleCameraInputChange}
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                              />
-                            </div>
+                            </button>
                             <div className="relative overflow-hidden inline-flex items-center justify-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 px-3 py-2.5 rounded-xl cursor-pointer min-h-[40px]">
                               <Plus size={14} />
                               <span>From Gallery</span>
@@ -1734,6 +1732,13 @@ export default function Upload({ isAdminMode = false }) {
           </div>
         </div>
       )}
+      <InAppCameraModal
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => processScannerImages([file])}
+        existingCount={scannedPages.length}
+        maxPages={MAX_SCANNED_PAGES}
+      />
     </div>
   );
 }

@@ -4,6 +4,8 @@
 
 import dotenv from 'dotenv';
 dotenv.config({ path: './backend/.env' });
+import dns from 'dns';
+dns.setDefaultResultOrder('ipv4first');
 import { setGlobalDispatcher, Agent } from 'undici';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
@@ -32,18 +34,98 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
 }
 
 const BUCKET = 'app-updates';
-const VERSION_CODE = 24;
-const VERSION_NAME = '1.4.1';
+const VERSION_CODE = 25;
+const VERSION_NAME = '1.4.2';
 const APK_STORAGE_PATH = `studyhub-v${VERSION_NAME}-build${VERSION_CODE}.apk`;
 const APK_LOCAL_PATH = resolve(
   __dirname,
   '../android/app/build/outputs/apk/release/app-release.apk'
 );
 const RELEASE_NOTES =
-  'StudyHub v1.4.1 (build 24) - Direct Lecturer Role & Admin Verification, unified Student setup directly on login page (no home modal), and direct access to notes upload without redundant password prompt.';
+  'StudyHub v1.4.2 (build 25) - Fixed file upload and camera capture page reloads, monotonic upload progress with stage indicators, clutter-free full-screen Contributor Upload page, enhanced Past Papers document scanner, Semester 1-8 login dial with automatic Year 1 Basics selection, and security improvements.';
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+
+async function uploadApkViaTus(apkBuffer, storagePath) {
+  const chunkSize = 512 * 1024; // 512 KB chunks prevent upstream socket/proxy timeouts on slow uplinks
+  // Remove any partial/stale object so TUS never returns 409 Conflict
+  await supabase.storage.from(BUCKET).remove([storagePath]).catch(() => {});
+  const tusEndpoint = `${SUPABASE_URL}/storage/v1/upload/resumable`;
+  const metadata = [
+    `bucketName ${Buffer.from(BUCKET).toString('base64')}`,
+    `objectName ${Buffer.from(storagePath).toString('base64')}`,
+    `contentType ${Buffer.from('application/vnd.android.package-archive').toString('base64')}`,
+  ].join(',');
+
+  const initRes = await fetch(tusEndpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      apikey: SUPABASE_SERVICE_KEY,
+      'Tus-Resumable': '1.0.0',
+      'Upload-Length': String(apkBuffer.length),
+      'Upload-Metadata': metadata,
+      'x-upsert': 'true',
+    },
+  });
+  if (!initRes.ok) {
+    throw new Error(`TUS init failed (${initRes.status}): ${await initRes.text()}`);
+  }
+  const rawLoc = initRes.headers.get('location');
+  if (!rawLoc) throw new Error('TUS init missing Location header');
+  const uploadUrl = rawLoc.startsWith('http') ? rawLoc : new URL(rawLoc, SUPABASE_URL).href;
+
+  let offset = Number(initRes.headers.get('upload-offset') || 0);
+  while (offset < apkBuffer.length) {
+    const end = Math.min(apkBuffer.length, offset + chunkSize);
+    const chunk = apkBuffer.subarray(offset, end);
+    let uploaded = false;
+
+    for (let attempt = 1; attempt <= 4 && !uploaded; attempt++) {
+      try {
+        const patchRes = await fetch(uploadUrl, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+            apikey: SUPABASE_SERVICE_KEY,
+            'Tus-Resumable': '1.0.0',
+            'Upload-Offset': String(offset),
+            'Content-Type': 'application/offset+octet-stream',
+          },
+          body: chunk,
+        });
+        if (patchRes.ok) {
+          offset = Number(patchRes.headers.get('upload-offset') || end);
+          uploaded = true;
+          const pct = Math.min(100, Math.round((offset / apkBuffer.length) * 100));
+          console.log(`    Supabase TUS upload: ${pct}% (${offset}/${apkBuffer.length} bytes)`);
+        } else {
+          const msg = await patchRes.text();
+          // Sync offset with server on 409/transient error before retrying
+          const headRes = await fetch(uploadUrl, {
+            method: 'HEAD',
+            headers: {
+              Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+              apikey: SUPABASE_SERVICE_KEY,
+              'Tus-Resumable': '1.0.0',
+            },
+          }).catch(() => null);
+          if (headRes?.ok) {
+            offset = Number(headRes.headers.get('upload-offset') || offset);
+          }
+          if (attempt === 4) {
+            throw new Error(`TUS PATCH failed (${patchRes.status}): ${msg}`);
+          }
+          await new Promise((r) => setTimeout(r, 1500 * attempt));
+        }
+      } catch (err) {
+        if (attempt === 4) throw err;
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
+  }
+}
 
 async function main() {
   console.log(`\n📦  Reading APK: ${APK_LOCAL_PATH}`);
@@ -57,7 +139,8 @@ async function main() {
   // ── 1. Upload APK to Google Drive ─────────────────────────────────────────
   let driveWebLink = null;
   let driveDownloadUrl = null;
-  if (process.env.GOOGLE_REFRESH_TOKEN && process.env.OAUTH_CLIENT_JSON) {
+  const skipDrive = process.argv.includes('--skip-drive');
+  if (!skipDrive && process.env.GOOGLE_REFRESH_TOKEN && process.env.OAUTH_CLIENT_JSON) {
     try {
       console.log('\n☁️   Uploading copy to Google Drive…');
       const oauthCreds = JSON.parse(process.env.OAUTH_CLIENT_JSON);
@@ -137,29 +220,35 @@ async function main() {
     }
   }
 
-  // ── 2. Upload APK to Supabase Storage ─────────────────────────────────────
+  // ── 2. Upload APK to Supabase Storage via Resumable TUS ───────────────────
   let supabasePublicUrl = null;
   console.log(`\n☁️   Uploading to Supabase Storage (${BUCKET}/${APK_STORAGE_PATH})…`);
   try {
-    const { data: uploadData, error: uploadError } = await supabase.storage
+    await uploadApkViaTus(apkBuffer, APK_STORAGE_PATH);
+    console.log('✅  Supabase Storage TUS upload successful:', APK_STORAGE_PATH);
+    const { data: publicUrlData } = supabase.storage
       .from(BUCKET)
-      .upload(APK_STORAGE_PATH, apkBuffer, {
-        contentType: 'application/vnd.android.package-archive',
-        upsert: true,
-      });
-
-    if (uploadError) {
-      console.warn('⚠️  Supabase Storage upload warning:', uploadError.message);
-    } else {
-      console.log('✅  Supabase Storage upload successful:', uploadData?.path ?? APK_STORAGE_PATH);
-      const { data: publicUrlData } = supabase.storage
-        .from(BUCKET)
-        .getPublicUrl(APK_STORAGE_PATH);
-      supabasePublicUrl = publicUrlData?.publicUrl;
-      console.log(`🔗  Supabase Public URL: ${supabasePublicUrl}`);
-    }
+      .getPublicUrl(APK_STORAGE_PATH);
+    supabasePublicUrl = publicUrlData?.publicUrl;
+    console.log(`🔗  Supabase Public URL: ${supabasePublicUrl}`);
   } catch (sbErr) {
     console.warn('⚠️  Supabase upload exception:', sbErr.message);
+  }
+
+  // Verify Supabase URL actually serves binary APK before finalizing
+  if (supabasePublicUrl) {
+    try {
+      const head = await fetch(supabasePublicUrl, { method: 'HEAD' });
+      const ct = head.headers.get('content-type') || '';
+      const cl = Number(head.headers.get('content-length') || 0);
+      if (!head.ok || cl !== apkSizeBytes || ct.includes('text/html')) {
+        console.warn(`⚠️  Supabase URL verification mismatch (status=${head.status}, ct=${ct}, len=${cl})`);
+      } else {
+        console.log(`✅  Verified APK binary download URL (${cl} bytes, ${ct})`);
+      }
+    } catch (vErr) {
+      console.warn('⚠️  Could not verify Supabase URL headers:', vErr.message);
+    }
   }
 
   // Determine final APK download URL (prefer direct Supabase Storage URL so Android doesn't get Drive's virus scan HTML warning page)

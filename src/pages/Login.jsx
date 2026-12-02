@@ -245,17 +245,19 @@ export default function Login() {
           const yrNum = parseInt(pendingYear, 10) || 1;
           const semNum = parseInt(pendingSem, 10) || 1;
           const effectiveProg = resolveEffectiveProgram(pendingProg, yrNum, semNum);
-          await supabase.from('profiles').upsert({
-            id: session.user.id,
-            program: effectiveProg,
-            year_of_study: yrNum,
-            semester: semNum,
-            role: 'Student',
-            profile_complete: true,
-            email: session.user.email,
-            name: session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'Student',
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'id' }).catch(() => {});
+          try {
+            await supabase.from('profiles').upsert({
+              id: session.user.id,
+              program: effectiveProg,
+              year_of_study: yrNum,
+              semester: semNum,
+              role: 'Student',
+              profile_complete: true,
+              email: session.user.email,
+              name: session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'Student',
+              updated_at: new Date().toISOString(),
+            }, { onConflict: 'id' });
+          } catch {}
 
           localStorage.removeItem('studyhub_pending_program');
           localStorage.removeItem('studyhub_pending_program_id');
@@ -370,20 +372,25 @@ export default function Login() {
       const studentName = targetUser.user_metadata?.full_name || targetUser.email?.split('@')[0] || 'Student';
 
       // 1. Save complete academic profile to database
-      await supabase.from('profiles').upsert({
-        id: targetUser.id,
-        email: targetUser.email,
-        name: studentName,
-        program: effectiveProgram,
-        program_id: effectiveProgramId || undefined,
-        semester: semNum,
-        year_of_study: yearNum,
-        role: 'Student',
-        is_admin: false,
-        admin: false,
-        profile_complete: true,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' }).catch((e) => console.warn('profiles upsert error:', e));
+      try {
+        const { error: upsertErr } = await supabase.from('profiles').upsert({
+          id: targetUser.id,
+          email: targetUser.email,
+          name: studentName,
+          program: effectiveProgram,
+          program_id: effectiveProgramId || undefined,
+          semester: semNum,
+          year_of_study: yearNum,
+          role: 'Student',
+          is_admin: false,
+          admin: false,
+          profile_complete: true,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'id' });
+        if (upsertErr) console.warn('profiles upsert error:', upsertErr);
+      } catch (e) {
+        console.warn('profiles upsert error:', e);
+      }
 
       // 2. Update auth user metadata
       await supabase.auth.updateUser({
