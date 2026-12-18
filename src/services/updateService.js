@@ -25,22 +25,22 @@ export const updateService = {
   async getInstalledVersion() {
     if (!Capacitor.isNativePlatform()) {
       return {
-        versionName: '1.4.2 (Web)',
-        versionCode: 25,
+        versionName: '1.4.3 (Web)',
+        versionCode: 26,
       };
     }
 
     try {
       const info = await App.getInfo();
       return {
-        versionName: info.version || '1.4.2',
-        versionCode: parseInt(info.build, 10) || 25,
+        versionName: info.version || '1.4.3',
+        versionCode: parseInt(info.build, 10) || 26,
       };
     } catch (err) {
       console.warn('[UpdateService] Could not read App.getInfo():', err);
       return {
-        versionName: '1.4.2',
-        versionCode: 25,
+        versionName: '1.4.3',
+        versionCode: 26,
       };
     }
   },

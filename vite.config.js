@@ -24,16 +24,15 @@ export default defineConfig({
         // not just the precached app shell.
         runtimeCaching: [
           {
-            // Supabase REST calls only (notes/past_papers/quiz table rows) —
-            // NOT storage object downloads. Note files already go through
-            // useDownloadManager -> downloadStore (IndexedDB) with their own
-            // quota check and explicit user-triggered save/remove. Letting
-            // Workbox NetworkFirst-cache the same PDF bytes a second time
-            // here would silently double the storage a downloaded note
-            // takes up, with no byte-size cap (only maxEntries: 200) — a
-            // real problem on a phone with little free storage.
-            urlPattern: ({ url }) =>
-              url.hostname.endsWith('supabase.co') && !url.pathname.includes('/storage/v1/object/'),
+            // Supabase public/catalog REST calls only (notes, past_papers, courses, programs) —
+            // NEVER cache auth tokens (/auth/v1/), private profiles (/rest/v1/profiles),
+            // or storage object downloads (handled by storageCore IndexedDB).
+            urlPattern: ({ url, request }) =>
+              request.method === 'GET' &&
+              url.hostname.endsWith('supabase.co') &&
+              !url.pathname.includes('/storage/v1/object/') &&
+              !url.pathname.includes('/auth/v1/') &&
+              !url.pathname.includes('/rest/v1/profiles'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'supabase-cache',
@@ -43,14 +42,17 @@ export default defineConfig({
             },
           },
           {
-            // Your own backend (proxied /api, /chat-message, etc. in dev;
-            // same routes hit onrender.com in prod)
-            urlPattern: ({ url }) =>
-              url.pathname.startsWith('/api') || url.pathname.startsWith('/chat-message'),
+            // Read-only GET backend endpoints (proxied /api in dev; onrender.com in prod)
+            urlPattern: ({ url, request }) =>
+              request.method === 'GET' &&
+              (url.pathname.startsWith('/api/programs') ||
+                url.pathname.startsWith('/api/exam/focus') ||
+                url.pathname.startsWith('/api/exam/last-minute') ||
+                url.pathname.startsWith('/api/requests')),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
-              networkTimeoutSeconds: 5,
+              networkTimeoutSeconds: 4,
               expiration: { maxEntries: 100, maxAgeSeconds: 86400 }, // 1 day
               cacheableResponse: { statuses: [0, 200] },
             },

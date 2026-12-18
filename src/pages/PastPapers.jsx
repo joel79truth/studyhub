@@ -92,6 +92,8 @@ import TutorMarkdown from '../components/common/TutorMarkdown'
 import ActualPaperView from '../components/ActualPaperView'
 import { API_BASE_URL } from '../lib/apiConfig'
 import { trackPaperViewed, trackSearch } from '../lib/analytics'
+import { enqueueSyncItem } from '../lib/storageCore'
+import { flushSyncQueue as flushUnifiedSyncQueue } from '../lib/syncManager'
 
 // ── API layer ─────────────────────────────────────────────────
 const API_BASE = API_BASE_URL
@@ -198,8 +200,23 @@ function saveSyncQueueToStorage(q) {
 }
 function enqueueSync(item) {
   const q = loadSyncQueue(); q.push({ ...item, ts: Date.now() }); saveSyncQueueToStorage(q)
+  const typeMap = {
+    save: 'save_question',
+    unsave: 'unsave_question',
+    flag: 'flag_question',
+    reviewed: 'mark_reviewed',
+  }
+  const mappedType = typeMap[item.type]
+  if (mappedType) {
+    enqueueSyncItem(
+      mappedType,
+      { questionId: item.questionId, paperId: item.paperId || null, reason: item.reason },
+      { dedupeKey: `${mappedType}:${item.questionId}` }
+    ).catch(() => {})
+  }
 }
 async function flushSyncQueue() {
+  await flushUnifiedSyncQueue().catch(() => {})
   const q = loadSyncQueue(); if (!q.length) return
   const remaining = []
   for (const item of q) {
@@ -813,64 +830,32 @@ const CourseThumbnailCard = memo(({ courseName, courseCode, paperCount, onClick,
   )
 })
 
-// ── Paper Toolbar with Year Switcher & Format Toggle ───────────
-const PaperToolbar = memo(({ papers, currentPaperId, onSelect, viewFormat = 'extracted', onFormatChange }) => {
+// ── Paper Toolbar with Year Switcher ────────────────────────────
+const PaperToolbar = memo(({ papers, currentPaperId, onSelect }) => {
+  if (!papers || papers.length <= 1) return null
   return (
-    <div className="px-4 sm:px-8 pt-2 pb-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+    <div className="px-4 sm:px-8 pt-2 pb-1 flex items-center gap-2.5">
       {/* Paper year chips (if multiple papers) - compact height & concise labels */}
-      {papers.length > 1 ? (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {papers.map((p) => {
-            const label = p.title || (p.year ? String(p.year) : (p.examType ? p.examType : 'Paper'))
-            return (
-              <button
-                key={p.paperId}
-                onClick={() => onSelect(p)}
-                className={`flex-shrink-0 px-2.5 h-7 rounded-lg text-[11px] font-bold whitespace-nowrap border transition-all active:scale-95 ${
-                  p.paperId === currentPaperId
-                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                    : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-200 hover:text-indigo-600'
-                }`}
-                title={`${label} (${p.questionCount} Qs)${p.isPending ? ' - Pending Extraction' : ''}`}
-              >
-                {label}
-                {p.isPending ? ' (Pending)' : ''}
-              </button>
-            )
-          })}
-        </div>
-      ) : <div />}
-
-      {/* Segmented Control: Extracted Text vs Actual Paper Image */}
-      {onFormatChange && (
-        <div className="inline-flex p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 self-start sm:self-auto flex-shrink-0">
-          <button
-            onClick={() => onFormatChange('extracted')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              viewFormat === 'extracted'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-            aria-label="View Extracted Text"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Extracted Text</span>
-          </button>
-
-          <button
-            onClick={() => onFormatChange('actual')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              viewFormat === 'actual'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-            aria-label="View Actual Paper Image"
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            <span>Actual Paper</span>
-          </button>
-        </div>
-      )}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {papers.map((p) => {
+          const label = p.title || (p.year ? String(p.year) : (p.examType ? p.examType : 'Paper'))
+          return (
+            <button
+              key={p.paperId}
+              onClick={() => onSelect(p)}
+              className={`flex-shrink-0 px-2.5 h-7 rounded-lg text-[11px] font-bold whitespace-nowrap border transition-all active:scale-95 ${
+                p.paperId === currentPaperId
+                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                  : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-200 hover:text-indigo-600'
+              }`}
+              title={`${label} (${p.questionCount} Qs)${p.isPending ? ' - Pending Extraction' : ''}`}
+            >
+              {label}
+              {p.isPending ? ' (Pending)' : ''}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 })
@@ -2118,7 +2103,7 @@ export default function PastPapers() {
     try { return JSON.parse(sessionStorage.getItem('ppCurrentPaper') || 'null') } catch { return null }
   })
   const [studyMode, setStudyMode] = useState('papers')
-  const [paperViewFormat, setPaperViewFormat] = useState(() => deepFormat || 'extracted') // 'extracted' | 'actual'
+  const [paperViewFormat, setPaperViewFormat] = useState(() => deepFormat || 'actual') // 'actual'
   const [showSaved, setShowSaved] = useState(false)
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -2765,28 +2750,13 @@ export default function PastPapers() {
                   currentPaperId={currentPaper?.paperId}
                   onSelect={(p) => {
                     setCurrentPaper(p)
-                    if (p.isPending) setPaperViewFormat('actual')
                   }}
-                  viewFormat={paperViewFormat}
-                  onFormatChange={setPaperViewFormat}
                 />
                 {currentPaper && (
-                  paperViewFormat === 'actual' ? (
-                    <ActualPaperView
-                      paper={currentPaper}
-                      onSwitchToText={() => setPaperViewFormat('extracted')}
-                      onAskPaper={handleAskPaper}
-                    />
-                  ) : (
-                    <QuestionListView
-                      paper={currentPaper}
-                      onOpenQuestion={handleOpenQuestion}
-                      savedIds={savedQuestionIds}
-                      reviewedIds={reviewedIds}
-                      onToggleSave={handleToggleSave}
-                      onSwitchToActual={() => setPaperViewFormat('actual')}
-                    />
-                  )
+                  <ActualPaperView
+                    paper={currentPaper}
+                    onAskPaper={handleAskPaper}
+                  />
                 )}
               </>
             )

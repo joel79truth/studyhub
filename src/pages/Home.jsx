@@ -288,11 +288,11 @@ const EmptyFilesState = memo(({ onBrowse }) => (
         <path d="M6.5 2H20v20l-5.5-6-5.5 6V2Z"/>
       </svg>
     </div>
-    <h3 className="text-sm font-semibold text-gray-900 mb-1">No notes yet for your programme</h3>
-    <p className="text-xs text-gray-500 mb-5 max-w-xs">Notes for your programme will appear here once they're available.</p>
+    <h3 className="text-sm font-semibold text-slate-900 mb-1">No notes yet for your programme</h3>
+    <p className="text-xs text-slate-500 mb-5 max-w-xs leading-relaxed">Notes for your programme will appear here once they're available.</p>
     <button
       onClick={onBrowse}
-      className="px-5 py-2.5 min-h-[44px] bg-blue-600 text-white text-xs font-semibold rounded-lg active:scale-95 transition-transform"
+      className="px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center whitespace-nowrap bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-primary active:scale-95 transition-all"
     >
       Browse All Courses
     </button>
@@ -377,27 +377,27 @@ const RecommendationCard = memo(({ rec, onAction, onDismiss }) => {
       <div className="flex-1 min-w-0 pr-1">
         {/* Pill label */}
         <span
-          className="text-[10px] font-bold uppercase tracking-wide"
+          className="text-[11px] font-bold uppercase tracking-wide"
           style={{ color: rec.pillColor.fg }}
         >
           {rec.pill}
         </span>
         {/* Topic name */}
-        <p className="text-sm font-semibold text-gray-900 leading-tight truncate mt-0.5">{rec.topic}</p>
+        <p className="text-sm font-semibold text-slate-900 leading-tight truncate mt-0.5">{rec.topic}</p>
         {/* Supporting context message */}
-        <p className="text-xs text-gray-400 mt-0.5 leading-snug">{rec.message}</p>
+        <p className="text-xs text-slate-500 mt-0.5 leading-snug">{rec.message}</p>
       </div>
 
       {/* CTA chevron & Dismiss button */}
       <div className="flex items-center gap-2 flex-shrink-0">
         <div className="flex flex-col items-end gap-1">
           <span
-            className="text-[10px] font-semibold whitespace-nowrap"
+            className="text-xs font-semibold whitespace-nowrap"
             style={{ color: isRetry ? rec.pillColor.fg : '#2563eb' }}
           >
             {rec.cta}
           </span>
-          <ChevronRight className="w-3.5 h-3.5 text-gray-300" aria-hidden="true" />
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
         </div>
         {onDismiss && (
           <button
@@ -423,8 +423,8 @@ const RecommendedForYou = memo(({ recommendations, onAction, onDismiss }) => {
   return (
     <div className="ed-fade-up" style={{ animationDelay: '0.17s' }}>
       <div className="mb-3">
-        <h2 className="text-base font-semibold text-gray-900">Recommended for You</h2>
-        <p className="text-[11px] text-gray-400 mt-0.5">Based on your recent quiz performance</p>
+        <h2 className="text-base font-semibold text-slate-900">Recommended for You</h2>
+        <p className="text-xs text-slate-500 mt-0.5">Based on your recent quiz performance</p>
       </div>
       <div className="space-y-2.5">
         {recommendations.map((rec, i) => (
@@ -470,10 +470,10 @@ const StreakCard = memo(({ streak, onTap, hint, showHint, onHintAction }) => {
         <div>
           <div key={streak} className="text-xl font-bold text-gray-900 ed-pop">{streak} <span className="text-sm font-semibold">days</span></div>
           {isMilestone
-            ? <p className="text-[10px] font-semibold text-orange-500">Milestone reached</p>
+            ? <p className="text-[11px] font-semibold text-orange-600">Milestone reached</p>
             : streak > 0
-              ? <p className="text-[10px] text-gray-400">{daysToNext}d to next milestone</p>
-              : <p className="text-[10px] text-blue-600 font-medium">Tap to learn more</p>
+              ? <p className="text-[11px] text-slate-500">{daysToNext}d to next milestone</p>
+              : <p className="text-[11px] text-blue-600 font-medium">Tap to learn more</p>
           }
         </div>
         {!showHint && <TapAffordance />}
@@ -504,8 +504,8 @@ const StreakSheet = memo(({ open, onClose }) => {
   if (!open) return null;
   return (
     <>
-      <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose} />
-      <div className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl p-6 pb-10 ed-fade-up shadow-2xl max-w-lg mx-auto">
+      <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-[2px] z-40 sh-fade-in" onClick={onClose} />
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl p-6 pb-10 sh-sheet-up shadow-raised max-w-lg mx-auto">
         <div className="w-10 h-1 bg-gray-200 rounded-full mx-auto mb-5" />
         <div className="flex items-center gap-3 mb-5">
           <div className="w-10 h-10 rounded-xl bg-orange-50 flex items-center justify-center flex-shrink-0">
@@ -1248,8 +1248,8 @@ const Home = () => {
 
           <div className="ed-fade-up" style={{ animationDelay: '0.14s' }}>
             <div className="mb-3">
-              <h2 className="text-base font-semibold text-gray-900">Pick up where you left off</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Recently uploaded for your programme</p>
+              <h2 className="text-base font-semibold text-slate-900">Pick up where you left off</h2>
+              <p className="text-xs text-slate-500 mt-0.5">Recently uploaded for your programme</p>
             </div>
             <Files
               searchQuery={debouncedSearch}
@@ -1371,8 +1371,8 @@ const Home = () => {
           </button>
         </div>
 
-        <div className="p-4 border-t border-gray-100">
-          <p className="text-[10px] text-gray-300 text-center">© 2026 StudyHub LUANAR</p>
+        <div className="p-4 border-t border-slate-100">
+          <p className="text-xs text-slate-500 text-center">© 2026 StudyHub LUANAR</p>
         </div>
       </div>
     </div>

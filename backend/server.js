@@ -19,6 +19,7 @@ const Groq = require('groq-sdk');
 const fetch = require('node-fetch');
 const PDFDocument = require('pdfkit');
 const storageUpload = require('./storageupload');
+const notificationEngine = require('./services/notificationEngine');
 // ===================== GEMINI =====================
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
@@ -1640,15 +1641,23 @@ app.get('/api/programs', async (req, res) => {
 });
 
 app.post('/save-token', requireAuth, async (req, res) => {
-  const { token, program } = req.body;
+  const { token, program, platform } = req.body;
   if (!token) return res.status(400).json({ message: 'Missing token' });
   try {
-    const { error } = await supabaseAdmin
+    const payload = {
+      token,
+      uid: req.user.id,
+      program: program || null,
+      updated_at: new Date().toISOString(),
+    };
+    if (platform) payload.platform = String(platform);
+    let { error } = await supabaseAdmin
       .from('fcm_tokens')
-      .upsert(
-        { token, uid: req.user.id, program: program || null },
-        { onConflict: 'token' }
-      );
+      .upsert(payload, { onConflict: 'token' });
+    if (error && error.message?.includes('platform')) {
+      delete payload.platform;
+      ({ error } = await supabaseAdmin.from('fcm_tokens').upsert(payload, { onConflict: 'token' }));
+    }
     if (error) throw error;
     res.json({ message: 'Token stored', uid: req.user.id });
   } catch (err) {
@@ -2460,7 +2469,7 @@ async function notifyNewQuestions(programName, courseName, courseId, extractedCo
   const cleanSem = semester ? String(semester).trim() : '1';
   const isBasics = !cleanProgram || /basic/i.test(cleanProgram);
 
-  let tokensQuery = supabaseAdmin.from('fcm_tokens').select('token, program');
+  let tokensQuery = supabaseAdmin.from('fcm_tokens').select('token, uid, program');
   if (!isBasics) {
     tokensQuery = tokensQuery.or(`program.eq."${cleanProgram}",program.ilike."%${cleanProgram}%"`);
   }
@@ -2473,13 +2482,53 @@ async function notifyNewQuestions(programName, courseName, courseId, extractedCo
     return;
   }
 
-  const tokenList = [...new Set(tokens.map(t => t.token).filter(Boolean))];
+  // Respect users who opted out of notifications or quiz challenges
+  const uids = [...new Set(tokens.map(t => t.uid).filter(Boolean))];
+  const optedOutUids = new Set();
+  if (uids.length) {
+    try {
+      const { data: prefsRows } = await supabaseAdmin
+        .from('notification_preferences')
+        .select('user_id, enabled, quiz_challenges_enabled')
+        .in('user_id', uids);
+      for (const p of prefsRows || []) {
+        if (p.enabled === false || p.quiz_challenges_enabled === false) {
+          optedOutUids.add(p.user_id);
+        }
+      }
+    } catch {}
+  }
+
+  const tokenList = [...new Set(tokens.filter(t => !optedOutUids.has(t.uid)).map(t => t.token).filter(Boolean))];
   if (!tokenList.length) return;
 
-  const notificationTitle = `🎯 New Quiz: ${cleanCourse || 'Practice Test'}`;
+  // Retrieve a real, self-contained question from past_papers for this course
+  let featuredQuestion = null;
+  try {
+    let qQuery = supabaseAdmin
+      .from('past_papers')
+      .select('id, question, topic, course_id')
+      .eq('needs_review', false)
+      .order('created_at', { ascending: false })
+      .limit(15);
+    if (courseId) qQuery = qQuery.eq('course_id', Number(courseId));
+    else if (cleanCourse) qQuery = qQuery.eq('course', cleanCourse);
+    const { data: qRows } = await qQuery;
+    const eligible = (qRows || []).filter(notificationEngine.isSelfContainedQuestion);
+    const concise = eligible.filter(q => q.question.trim().length <= 160);
+    featuredQuestion = concise[0] || eligible[0] || null;
+  } catch {}
+
+  const notificationTitle = featuredQuestion
+    ? `Quick challenge! 🌱 ${cleanCourse || 'Practice Test'}`
+    : `🎯 Ready to test ${cleanCourse || 'yourself'}?`;
   const uploaderSuffix = uploaderName ? ` by ${formatUploaderName(uploaderName)}` : '';
-  const notificationBody = `${cleanProgram || 'All Programs'} • Semester ${cleanSem}\n${extractedCount} new question${extractedCount === 1 ? '' : 's'} added${uploaderSuffix} — tap to practice!`;
-  const targetUrl = `/quiz?courseId=${encodeURIComponent(courseId || '')}`;
+  const notificationBody = featuredQuestion
+    ? notificationEngine.cleanQuestionPreview(featuredQuestion.question, 140)
+    : `${extractedCount} new ${cleanCourse || 'practice'} question${extractedCount === 1 ? '' : 's'} ready${uploaderSuffix}. Tap to try one!`;
+  const targetUrl = featuredQuestion
+    ? `/quiz?courseId=${encodeURIComponent(courseId || featuredQuestion.course_id || '')}&questionId=${encodeURIComponent(featuredQuestion.id)}&topic=${encodeURIComponent(featuredQuestion.topic || '')}`
+    : `/quiz?courseId=${encodeURIComponent(courseId || '')}`;
 
   const message = {
     tokens: tokenList,
@@ -2505,13 +2554,16 @@ async function notifyNewQuestions(programName, courseName, courseId, extractedCo
       },
     },
     data: {
-      type: 'new_questions',
+      type: featuredQuestion ? 'question_challenge' : 'new_questions',
       title: notificationTitle,
       body: notificationBody,
       program: cleanProgram,
       course: cleanCourse,
       semester: cleanSem,
       courseId: String(courseId || ''),
+      questionId: String(featuredQuestion?.id || ''),
+      topic: String(featuredQuestion?.topic || ''),
+      ctaLabel: featuredQuestion ? 'Answer now' : 'Practice now',
       url: targetUrl,
     },
     webpush: {
@@ -3116,49 +3168,73 @@ app.post('/api/exam/batch-upload-past-papers', requireAdmin, async (req, res) =>
     }
 
     const results = await processInBatches(paperIds, 2, async (rawPaperId) => {
-      const { data: paperRecord, error: paperErr } = await supabaseAdmin
-        .from('past_paper')
-        .select('course_id, course, program_id, semester')
-        .eq('id', rawPaperId)
-        .maybeSingle();
-      if (paperErr) throw paperErr;
-      if (!paperRecord) throw new Error('past_paper record not found for id: ' + rawPaperId);
-      if (!paperRecord.course_id) {
-        throw new Error('This paper has no resolved course_id — re-upload it via Single Upload first.');
+      try {
+        const { data: paperRecord, error: paperErr } = await supabaseAdmin
+          .from('past_paper')
+          .select('course_id, course, program_id, semester, year')
+          .eq('id', rawPaperId)
+          .maybeSingle();
+        if (paperErr) throw paperErr;
+        if (!paperRecord) throw new Error('past_paper record not found for id: ' + rawPaperId);
+        if (!paperRecord.course_id) {
+          throw new Error('This paper has no resolved course_id — re-upload it via Single Upload first.');
+        }
+
+        await supabaseAdmin
+          .from('past_paper')
+          .update({ processing_status: 'processing', processing_error: null })
+          .eq('id', rawPaperId);
+
+        const { buffer, mimeType } = await fetchRawPaperImage(rawPaperId);
+        const isPdf = mimeType === 'application/pdf' || (buffer && buffer.length > 4 && buffer.slice(0, 4).toString() === '%PDF');
+        const validQuestions = isPdf
+          ? await extractQuestionsFromPDF(buffer, paperRecord.course, paperRecord.year ? String(paperRecord.year) : null)
+          : await extractQuestionsFromImage(buffer, mimeType, paperRecord.course, paperRecord.year ? String(paperRecord.year) : null);
+
+        if (!validQuestions || validQuestions.length === 0) {
+          await supabaseAdmin.from('past_paper').update({
+            processing_status: 'error',
+            processing_error: 'No valid questions extracted',
+          }).eq('id', rawPaperId);
+          return { id: rawPaperId, success: false, error: 'No valid questions extracted' };
+        }
+        const { paperId, extracted, flaggedForReview } = await insertExtractedQuestions(
+          validQuestions,
+          isPdf ? null : buffer,
+          isPdf ? null : mimeType,
+          rawPaperId,
+          { id: paperRecord.course_id, course_name: paperRecord.course }
+        );
+        await supabaseAdmin.from('past_paper').update({
+          processed: true,
+          processing_status: 'done',
+          paper_id: paperId,
+          extracted_count: extracted,
+          processing_error: null,
+        }).eq('id', rawPaperId);
+
+        generatePaperDocument(rawPaperId).catch((docErr) => {
+          console.error(`[batch-upload] background document generation failed for ${rawPaperId}:`, docErr.message);
+        });
+
+        return {
+          id: rawPaperId,
+          success: true,
+          paper_id: paperId,
+          extracted,
+          flagged_for_review: flaggedForReview,
+          course_id: paperRecord.course_id,
+          course_name: paperRecord.course,
+          program_id: paperRecord.program_id,
+          semester: paperRecord.semester,
+        };
+      } catch (itemErr) {
+        await supabaseAdmin.from('past_paper').update({
+          processing_status: 'error',
+          processing_error: itemErr?.message || 'Extraction failed',
+        }).eq('id', rawPaperId).catch(() => {});
+        throw itemErr;
       }
-
-      const { buffer, mimeType } = await fetchRawPaperImage(rawPaperId);
-      const isPdf = mimeType === 'application/pdf' || (buffer && buffer.length > 4 && buffer.slice(0, 4).toString() === '%PDF');
-      const validQuestions = isPdf
-        ? await extractQuestionsFromPDF(buffer, paperRecord.course, paperRecord.year ? String(paperRecord.year) : null)
-        : await extractQuestionsFromImage(buffer, mimeType, paperRecord.course, paperRecord.year ? String(paperRecord.year) : null);
-
-      if (!validQuestions || validQuestions.length === 0) {
-        return { success: false, error: 'No valid questions extracted' };
-      }
-      const { paperId, extracted, flaggedForReview } = await insertExtractedQuestions(
-        validQuestions,
-        isPdf ? null : buffer,
-        isPdf ? null : mimeType,
-        rawPaperId,
-        { id: paperRecord.course_id, course_name: paperRecord.course }
-      );
-      await supabaseAdmin.from('past_paper').update({
-        processed: true,
-        processing_status: 'done',
-        paper_id: paperId,
-        extracted_count: extracted,
-        processing_error: null,
-      }).eq('id', rawPaperId);
-
-      generatePaperDocument(rawPaperId).catch((docErr) => {
-        console.error(`[batch-upload] background document generation failed for ${rawPaperId}:`, docErr.message);
-      });
-
-      return {
-  success: true, paper_id: paperId, extracted, flagged_for_review: flaggedForReview,
-  course_id: paperRecord.course_id, course_name: paperRecord.course, program_id: paperRecord.program_id, semester: paperRecord.semester,
-};
     });
 
     const courseTotals = {};
@@ -3195,24 +3271,25 @@ app.get('/api/exam/unprocessed-papers', requireAuth, async (req, res) => {
     // Try with new columns first; fall back if they don't exist yet
     ({ data, error } = await supabaseAdmin
       .from('past_paper')
-      .select('id, file_url, thumbnail_url, storage_path, created_at, semester, course, program, course_id, program_id, processing_status')
+      .select('id, file_name, title, file_url, thumbnail_url, storage_path, created_at, semester, year, exam_type, course, program, course_id, program_id, processing_status, processing_error, kind')
       .eq('processed', false)
-      .not('processing_status', 'eq', 'done')
-      .order('created_at', { ascending: true })
-      .limit(200));
+      .or('kind.eq.paper,kind.is.null')
+      .order('created_at', { ascending: false })
+      .limit(500));
 
     if (error && error.message?.includes('processing_status')) {
       // Columns not migrated yet — fall back to base query
       ({ data, error } = await supabaseAdmin
         .from('past_paper')
-        .select('id, file_url, thumbnail_url, storage_path, created_at, semester, course, program, course_id, program_id')
+        .select('id, file_name, file_url, thumbnail_url, storage_path, created_at, semester, course, program, course_id, program_id')
         .eq('processed', false)
-        .order('created_at', { ascending: true })
-        .limit(200));
+        .order('created_at', { ascending: false })
+        .limit(500));
     }
 
     if (error) throw error;
-    res.json({ papers: data });
+    const papers = (data || []).filter((p) => p.processing_status !== 'done' && p.kind !== 'tutorial');
+    res.json({ papers });
   } catch (err) {
     console.error('Unprocessed papers fetch error:', err);
     res.status(500).json({ error: err.message });
@@ -4076,7 +4153,7 @@ async function updateTopicMastery(userId, topic, isCorrect, course, meta = {}) {
 
 app.get('/api/exam/quiz', requireAuth, async (req, res) => {
   const userId = req.user.id;
-  const { mode = 'auto', count = 10, courseId, topic } = req.query;
+  const { mode = 'auto', count = 10, courseId, topic, questionId } = req.query;
   const limit = Math.min(parseInt(count, 10) || 10, 50);
 
   const shuffleArr = (arr) => {
@@ -4106,7 +4183,18 @@ app.get('/api/exam/quiz', requireAuth, async (req, res) => {
       mode === 'structured' ? ['structured', 'diagram'] :
       ['mcq', 'structured', 'diagram'];
 
-    if (topic) {
+    // If a specific questionId was deep-linked from a notification, fetch it first
+    let pinnedQuestion = null;
+    if (questionId) {
+      const { data: qData } = await supabaseAdmin
+        .from('past_papers')
+        .select('*')
+        .eq('id', questionId)
+        .maybeSingle();
+      if (qData) pinnedQuestion = qData;
+    }
+
+    if (topic && !pinnedQuestion) {
       let topicQuery = supabaseAdmin
         .from('past_papers')
         .select('*')
@@ -4141,11 +4229,13 @@ app.get('/api/exam/quiz', requireAuth, async (req, res) => {
       return q;
     };
 
-    let picked = [];
-    if (weakTopics.length) {
-      const { data: weakQs, error: weakErr } = await baseQuery().in('topic', weakTopics).limit(limit * 2);
+    let picked = pinnedQuestion ? [pinnedQuestion] : [];
+    if (weakTopics.length && picked.length < limit) {
+      let weakQ = baseQuery().in('topic', weakTopics);
+      if (pinnedQuestion) weakQ = weakQ.neq('id', pinnedQuestion.id);
+      const { data: weakQs, error: weakErr } = await weakQ.limit(limit * 2);
       if (weakErr) throw weakErr;
-      picked = shuffleArr(weakQs || []).slice(0, limit);
+      picked = picked.concat(shuffleArr(weakQs || []).slice(0, limit - picked.length));
     }
 
     if (picked.length < limit) {
@@ -5729,6 +5819,141 @@ app.post('/api/cron/exam-reminders', async (req, res) => {
   const result = await checkAndSendExamMilestones(force);
   res.json(result);
 });
+
+// ============================================================================
+// INTELLIGENT ENGAGEMENT NOTIFICATIONS API & SCHEDULER
+// ============================================================================
+
+app.get('/api/notifications/preferences', requireAuth, async (req, res) => {
+  try {
+    const prefs = await notificationEngine.getUserPreferences(supabaseAdmin, req.user.id);
+    const learnedHour = prefs.preferred_study_hour ?? notificationEngine.computePeakStudyHour(prefs.activity_hours);
+    res.json({ preferences: prefs, learnedStudyHour: learnedHour });
+  } catch (err) {
+    console.error('[GET /api/notifications/preferences] error:', err);
+    res.status(500).json({ error: 'Failed to load notification preferences' });
+  }
+});
+
+app.put('/api/notifications/preferences', requireAuth, async (req, res) => {
+  try {
+    const allowed = [
+      'enabled',
+      'morning_enabled',
+      'afternoon_enabled',
+      'evening_enabled',
+      'inactive_enabled',
+      'quiz_challenges_enabled',
+      'quiet_hours_start',
+      'quiet_hours_end',
+      'timezone',
+      'max_per_day',
+    ];
+    const updates = { user_id: req.user.id, updated_at: new Date().toISOString() };
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+    const { data, error } = await supabaseAdmin
+      .from('notification_preferences')
+      .upsert(updates, { onConflict: 'user_id' })
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    res.json({ preferences: data });
+  } catch (err) {
+    console.error('[PUT /api/notifications/preferences] error:', err);
+    res.status(500).json({ error: 'Failed to save notification preferences' });
+  }
+});
+
+app.post('/api/notifications/track', requireAuth, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { event, notifId, localHour, timezone } = req.body || {};
+    const nowIso = new Date().toISOString();
+
+    // Update notification_logs conversion timestamps when notifId is supplied
+    if (notifId && ['opened', 'quiz_started', 'quiz_completed', 'study_session'].includes(event)) {
+      const colMap = {
+        opened: 'opened_at',
+        quiz_started: 'quiz_started_at',
+        quiz_completed: 'quiz_completed_at',
+        study_session: 'study_session_at',
+      };
+      const col = colMap[event];
+      await supabaseAdmin
+        .from('notification_logs')
+        .update({ [col]: nowIso })
+        .eq('id', notifId)
+        .eq('user_id', userId)
+        .is(col, null);
+    }
+
+    // Habit learning: record active local hour & post-session timestamp
+    if (event === 'activity_heartbeat' || event === 'quiz_completed' || event === 'study_session') {
+      const prefs = await notificationEngine.getUserPreferences(supabaseAdmin, userId);
+      const hr = Number.isInteger(Number(localHour)) && Number(localHour) >= 0 && Number(localHour) <= 23
+        ? Number(localHour)
+        : notificationEngine.getLocalHour(new Date(), timezone || prefs.timezone);
+
+      const hours = { ...(prefs.activity_hours || {}) };
+      hours[String(hr)] = (Number(hours[String(hr)]) || 0) + 1;
+      const peakHour = notificationEngine.computePeakStudyHour(hours);
+
+      const upsertRow = {
+        user_id: userId,
+        activity_hours: hours,
+        preferred_study_hour: peakHour,
+        updated_at: nowIso,
+      };
+      if (timezone) upsertRow.timezone = String(timezone);
+      if (event === 'quiz_completed' || event === 'study_session') {
+        upsertRow.last_session_ended_at = nowIso;
+      }
+
+      await supabaseAdmin
+        .from('notification_preferences')
+        .upsert(upsertRow, { onConflict: 'user_id' });
+    }
+
+    res.json({ ok: true });
+  } catch (err) {
+    // Non-fatal if migration tables aren't created yet
+    res.json({ ok: false, warning: err.message });
+  }
+});
+
+app.get('/api/notifications/metrics', requireAuth, async (req, res) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 90);
+    const metrics = await notificationEngine.getNotificationMetrics(supabaseAdmin, days);
+    res.json(metrics);
+  } catch (err) {
+    console.error('[GET /api/notifications/metrics] error:', err);
+    res.status(500).json({ error: 'Failed to load notification metrics' });
+  }
+});
+
+app.post('/api/cron/engagement-notifications', async (req, res) => {
+  const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
+  const userId = req.query.userId || req.body?.userId || null;
+  const result = await notificationEngine.runEngagementScheduler({
+    admin,
+    supabaseAdmin,
+    dryRun,
+    targetUserId: userId,
+  });
+  res.json(result);
+});
+
+// Background engagement scheduler: runs every 30 minutes to match each
+// student's local timezone, habit window, and quiet hours.
+setInterval(() => {
+  notificationEngine
+    .runEngagementScheduler({ admin, supabaseAdmin, dryRun: false })
+    .catch((e) => console.error('[EngagementCron] error:', e));
+}, 30 * 60 * 1000);
 
 if (require.main === module) {
   app.listen(PORT, '0.0.0.0', () => console.log(`✅ Server running on port ${PORT}`));

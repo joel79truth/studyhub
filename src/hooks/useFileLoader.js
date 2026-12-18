@@ -72,6 +72,8 @@ export function useFileLoader(rawUrl, fileId, fileType, filename) {
   (async () => {
     const downloaded = await getDownload(fileId);
     if (!cancelled && downloaded) { setIsOffline(true); return; }
+    const unified = await getUnifiedDocument(fileId);
+    if (!cancelled && unified?.blob) { setIsOffline(true); return; }
     const cached = await getOfflineFile(fileId);
     if (!cancelled) setIsOffline(!!cached);
   })();
@@ -217,7 +219,21 @@ export function useFileLoader(rawUrl, fileId, fileType, filename) {
       console.warn('Download store lookup failed:', e);
     }
 
-    // 2. Soft cache — best-effort, safe to skip silently if invalid.
+    // 2. Unified offline pack / migrated store (storageCore)
+    try {
+      const unified = await getUnifiedDocument(fileId);
+      if (cancelled) return;
+      if (unified?.blob) {
+        if (await looksLikeValidFile(unified.blob, fileType)) {
+          applyBlob(unified.blob, true);
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn('Unified store lookup failed:', e);
+    }
+
+    // 3. Soft cache — best-effort, safe to skip silently if invalid.
     try {
       const cached = await getOfflineFile(fileId);
       if (cancelled) return;

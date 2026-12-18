@@ -173,7 +173,7 @@ const CodeBlock = memo(({ language, children }) => {
         </button>
       </div>
       <div className="p-3.5 overflow-x-auto text-[13.5px] leading-relaxed font-mono">
-        <code style={{ color: '#f1f5f9' }}>{children}</code>
+        <code style={{ color: '#f1f5f9', fontVariantNumeric: 'tabular-nums slashed-zero' }}>{children}</code>
       </div>
     </div>
   );
@@ -200,7 +200,7 @@ const TutorMarkdown = memo(({ content, isStreaming = false, className = '' }) =>
       return (
         <code
           className="px-1.5 py-0.5 rounded-md bg-slate-100 text-black font-mono text-[0.88em] font-medium border border-slate-200"
-          style={{ color: '#000000', backgroundColor: '#f1f5f9' }}
+          style={{ color: '#000000', backgroundColor: '#f1f5f9', fontVariantNumeric: 'tabular-nums slashed-zero' }}
           {...props}
         >
           {children}
@@ -242,7 +242,7 @@ const TutorMarkdown = memo(({ content, isStreaming = false, className = '' }) =>
 
       return (
         <blockquote
-          className="my-3.5 pl-4 border-l-3 border-indigo-500 text-black italic bg-indigo-50/40 py-1.5 rounded-r-lg"
+          className="sh-quote my-3.5 pl-6 pr-3 border-l-[3px] border-blue-600 text-black italic bg-blue-50/40 py-2 rounded-r-lg"
           style={{ color: '#000000', colorScheme: 'light' }}
           {...props}
         >

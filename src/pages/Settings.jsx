@@ -4,7 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabase';
 import { updateService } from '../services/updateService';
 import UpdateModal from '../components/UpdateModal';
-import { getStorageQuota, listDocuments, deleteDocument } from '../lib/storageCore';
+import { getStorageQuota, listAllOfflineDocuments, clearAllOfflineDocuments } from '../lib/storageCore';
+import { clearAllUserScopedCaches } from '../lib/authGuard';
+import { fetchNotificationPreferences, saveNotificationPreferences } from '../services/notificationService';
 import './Settings.css';
 
 const Settings = () => {
@@ -15,6 +17,18 @@ const Settings = () => {
     return localStorage.getItem('theme') === 'dark';
   });
   const [notifications, setNotifications] = useState(true);
+  const [notifPrefs, setNotifPrefs] = useState({
+    enabled: true,
+    morning_enabled: true,
+    afternoon_enabled: true,
+    evening_enabled: true,
+    quiz_challenges_enabled: true,
+    quiet_hours_start: 22,
+    quiet_hours_end: 7,
+    max_per_day: 2,
+  });
+  const [learnedStudyHour, setLearnedStudyHour] = useState(null);
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
   const [email, setEmail] = useState('');
   const [program, setProgram] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -33,7 +47,7 @@ const Settings = () => {
     updateService.getInstalledVersion().then(setVersionInfo);
     const loadStorage = async () => {
       const quota = await getStorageQuota();
-      const docs = await listDocuments();
+      const docs = await listAllOfflineDocuments();
       setStorageInfo({ ...quota, fileCount: docs.length });
     };
     loadStorage();
@@ -98,7 +112,32 @@ const Settings = () => {
       }
     };
     fetchProfile();
+    fetchNotificationPreferences()
+      .then((res) => {
+        if (res?.preferences) {
+          setNotifPrefs((prev) => ({ ...prev, ...res.preferences }));
+          setNotifications(Boolean(res.preferences.enabled));
+        }
+        if (res?.learnedStudyHour !== null && res?.learnedStudyHour !== undefined) {
+          setLearnedStudyHour(res.learnedStudyHour);
+        }
+      })
+      .catch(() => {});
   }, [user]);
+
+  const updateNotifPref = async (patch) => {
+    const next = { ...notifPrefs, ...patch };
+    setNotifPrefs(next);
+    if ('enabled' in patch) setNotifications(Boolean(patch.enabled));
+    setSavingNotifPrefs(true);
+    try {
+      await saveNotificationPreferences(patch);
+    } catch {
+      setMessage({ text: '⚠️ Could not save notification preference right now.', type: 'error' });
+    } finally {
+      setSavingNotifPrefs(false);
+    }
+  };
 
   // Apply dark mode
   useEffect(() => {
@@ -136,6 +175,7 @@ const Settings = () => {
   const handleLogout = async () => {
     if (window.confirm('Are you sure you want to log out?')) {
       try {
+        await clearAllUserScopedCaches();
         await supabase.auth.signOut();
         navigate('/login');
       } catch (err) {
@@ -235,19 +275,114 @@ const Settings = () => {
       </div>
 
       <div className="settings-card">
-        <h2>🔔 Notifications</h2>
+        <h2>🔔 Study Companion Notifications</h2>
         <div className="settings-toggle">
-          <span>Push Notifications</span>
+          <span>Enable Smart Reminders</span>
           <label className="toggle-switch">
             <input
               type="checkbox"
-              checked={notifications}
-              onChange={() => setNotifications(!notifications)}
+              checked={notifPrefs.enabled}
+              disabled={savingNotifPrefs}
+              onChange={(e) => updateNotifPref({ enabled: e.target.checked })}
             />
             <span className="toggle-slider"></span>
           </label>
         </div>
-        <p className="field-note">You can also manage notifications from your system settings.</p>
+
+        {notifPrefs.enabled && (
+          <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid rgba(148,163,184,0.2)', display: 'grid', gap: '10px' }}>
+            <div className="settings-toggle">
+              <span>☀️ Morning Planning (07:00 – 10:59)</span>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.morning_enabled}
+                  onChange={(e) => updateNotifPref({ morning_enabled: e.target.checked })}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
+            <div className="settings-toggle">
+              <span>🧠 Afternoon Study Check (12:00 – 16:59)</span>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.afternoon_enabled}
+                  onChange={(e) => updateNotifPref({ afternoon_enabled: e.target.checked })}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
+            <div className="settings-toggle">
+              <span>🌙 Evening Revision (18:00 – 21:30)</span>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.evening_enabled}
+                  onChange={(e) => updateNotifPref({ evening_enabled: e.target.checked })}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
+            <div className="settings-toggle">
+              <span>🌱 Quick Question Challenges</span>
+              <label className="toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={notifPrefs.quiz_challenges_enabled}
+                  onChange={(e) => updateNotifPref({ quiz_challenges_enabled: e.target.checked })}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '6px' }}>
+              <label style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 120px' }}>
+                <span>Quiet Hours Start</span>
+                <select
+                  className="settings-input"
+                  value={notifPrefs.quiet_hours_start}
+                  onChange={(e) => updateNotifPref({ quiet_hours_start: Number(e.target.value) })}
+                >
+                  {[20, 21, 22, 23, 0].map((h) => (
+                    <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 120px' }}>
+                <span>Quiet Hours End</span>
+                <select
+                  className="settings-input"
+                  value={notifPrefs.quiet_hours_end}
+                  onChange={(e) => updateNotifPref({ quiet_hours_end: Number(e.target.value) })}
+                >
+                  {[5, 6, 7, 8, 9].map((h) => (
+                    <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 120px' }}>
+                <span>Max Reminders / Day</span>
+                <select
+                  className="settings-input"
+                  value={notifPrefs.max_per_day}
+                  onChange={(e) => updateNotifPref({ max_per_day: Number(e.target.value) })}
+                >
+                  {[1, 2, 3].map((n) => (
+                    <option key={n} value={n}>{n} per day</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {learnedStudyHour !== null && (
+          <p className="field-note" style={{ marginTop: '10px' }}>
+            ✨ StudyHub noticed you usually study around <strong>{String(learnedStudyHour).padStart(2, '0')}:00</strong> and times reminders around your routine.
+          </p>
+        )}
+        <p className="field-note">You can also manage system notification permissions in your device settings.</p>
       </div>
 
       <div className="settings-card">
@@ -267,8 +402,7 @@ const Settings = () => {
           onClick={async () => {
             if (window.confirm('Delete all offline downloaded documents to free up storage?')) {
               setClearingStorage(true);
-              const docs = await listDocuments();
-              for (const d of docs) await deleteDocument(d.fileId);
+              await clearAllOfflineDocuments();
               const quota = await getStorageQuota();
               setStorageInfo({ ...quota, fileCount: 0 });
               setClearingStorage(false);

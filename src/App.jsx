@@ -45,10 +45,17 @@ import { AppShell } from './components/AppShell';
 
 // ─── Loading fallback ─────────────────────────────────────
 const PageLoader = () => (
-  <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50">
-    <div className="flex flex-col items-center gap-4">
-      <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-      <p className="text-sm text-muted-foreground">Loading…</p>
+  <div
+    className="min-h-screen min-h-[100svh] flex items-center justify-center px-4"
+    style={{ background: 'linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%)' }}
+  >
+    <div className="flex flex-col items-center gap-3.5">
+      <div
+        className="w-10 h-10 border-[3px] border-blue-600 border-t-transparent rounded-full animate-spin"
+        role="status"
+        aria-label="Loading StudyHub"
+      />
+      <p className="text-sm font-medium text-slate-600">Loading StudyHub…</p>
     </div>
   </div>
 );

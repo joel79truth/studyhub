@@ -28,30 +28,31 @@ export default function LeaderboardPage() {
 
   return (
     <div style={{
-      minHeight: '100%',
-      background: '#f0f6ff',
-      fontFamily: "'Inter','Segoe UI',system-ui,sans-serif",
+      minHeight: '100svh',
+      background: 'var(--surface-canvas)',
+      fontFamily: 'var(--sans)',
     }}>
       {/* Page header */}
       <div style={{
         padding: '24px 20px 16px',
         background: '#fff',
-        borderBottom: '1px solid #e2e8f0',
-        display: 'flex', alignItems: 'center', gap: 10,
+        borderBottom: '1px solid var(--surface-border)',
+        display: 'flex', alignItems: 'center', gap: 12,
       }}>
         <div style={{
           width: 40, height: 40, borderRadius: 12,
-          background: 'linear-gradient(135deg,#fbbf24,#f59e0b)',
+          background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
+          boxShadow: '0 4px 12px rgba(245, 158, 11, 0.25)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           flexShrink: 0,
         }}>
           <Trophy size={20} color="#fff" />
         </div>
         <div>
-          <div style={{ fontSize: 18, fontWeight: 800, color: '#1e293b' }}>Leaderboard</div>
-          <div style={{ fontSize: 12, color: '#64748b', marginTop: 1 }}>
+          <h1 style={{ fontSize: 18, fontWeight: 800, color: 'var(--content-title)', margin: 0 }}>Leaderboard</h1>
+          <p style={{ fontSize: 12.5, color: 'var(--content-muted)', marginTop: 2 }}>
             Top quizzers at LUANAR this week
-          </div>
+          </p>
         </div>
       </div>
 

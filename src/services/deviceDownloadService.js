@@ -3,7 +3,9 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { Toast } from '@capacitor/toast';
 import { normalizeSupabaseUrl } from '../supabase';
-import { saveFileOffline } from '../utils/offlineStorage';
+import { saveFileOffline, deleteOfflineFile, isFileOffline } from '../utils/offlineStorage';
+import { saveDocument, deleteDocument, hasDocument } from '../lib/storageCore';
+import { deleteDownload } from '../utils/downloadStore';
 
 const REGISTRY_STORAGE_KEY = 'studyhub_downloaded_files_registry';
 const SUBFOLDER = 'StudyHub';
@@ -183,9 +185,18 @@ export async function verifyFileExistsOnDevice(fileId) {
       }
     }
   } else {
-    // Web environment: file is considered downloaded if recorded
-    downloadedIdsSet.add(fileId);
-    return true;
+    // Web environment: verify actual IndexedDB presence so cleared browser storage updates UI
+    const inCore = await hasDocument(fileId).catch(() => false);
+    const inLegacy = inCore ? true : await isFileOffline(fileId).catch(() => false);
+    if (inCore || inLegacy) {
+      downloadedIdsSet.add(fileId);
+      return true;
+    }
+    delete registry[fileId];
+    saveRegistry(registry);
+    downloadedIdsSet.delete(fileId);
+    notifyListeners();
+    return false;
   }
 }
 
@@ -419,6 +430,7 @@ export async function downloadFileToDevice({
       setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
 
       try {
+        await saveDocument(fileId, blob, { filename: cleanName });
         await saveFileOffline(fileId, blob, { fileName: cleanName });
       } catch (offlineErr) {
         console.warn('[DeviceDownload] Cache offline fallback error:', offlineErr);
@@ -505,9 +517,8 @@ export function cancelDeviceDownload(fileId) {
 export async function removeDownloadedFile(fileId) {
   const registry = getRegistry();
   const record = registry[fileId];
-  if (!record) return false;
 
-  if (Capacitor.isNativePlatform()) {
+  if (record && Capacitor.isNativePlatform()) {
     const dir = record.directory === 'Downloads' ? Directory.Downloads : Directory.Documents;
     try {
       await Filesystem.deleteFile({
@@ -519,8 +530,17 @@ export async function removeDownloadedFile(fileId) {
     }
   }
 
-  delete registry[fileId];
-  saveRegistry(registry);
+  // Free IndexedDB bytes across unified and legacy web stores
+  await Promise.allSettled([
+    deleteDocument(fileId),
+    deleteDownload(fileId),
+    deleteOfflineFile(fileId),
+  ]);
+
+  if (record) {
+    delete registry[fileId];
+    saveRegistry(registry);
+  }
   downloadedIdsSet.delete(fileId);
   notifyListeners();
   return true;

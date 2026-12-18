@@ -1,14 +1,50 @@
 import { supabase } from '../supabase';
+import { del } from 'idb-keyval';
+import { pruneForeignSyncItems } from './storageCore';
 
 const OFFLINE_SESSION_KEY = 'studyhub_auth_session';
+
+const USER_SCOPED_LOCAL_KEYS = [
+  'homeDashboardCache',
+  'studyhub_full_profile_cache',
+  'studyhub_pending_submissions',
+  'sh_sync_queue_v1',
+  'savedQuestions',
+  'studyhub_quiz_state',
+  'studyhub_stats',
+  'quizSetupCache',
+];
+
+/**
+ * Clear all user-scoped local caches (e.g. on sign-out or user switch on a shared device).
+ * Preserves explicitly downloaded public course documents unless cleared in Settings.
+ */
+export async function clearAllUserScopedCaches() {
+  try {
+    USER_SCOPED_LOCAL_KEYS.forEach((k) => localStorage.removeItem(k));
+    localStorage.removeItem(OFFLINE_SESSION_KEY);
+    await del('studyhub-query-cache').catch(() => {});
+  } catch {}
+}
 
 /**
  * Save an offline session snapshot to localStorage so the app can verify
  * identity and render personal data even when completely disconnected.
+ * If a different user signs in on this device, clears previous user's private caches.
  */
 export function saveOfflineSessionSnapshot(session) {
   if (!session?.user) return;
   try {
+    const prevRaw = localStorage.getItem(OFFLINE_SESSION_KEY);
+    if (prevRaw) {
+      const prev = JSON.parse(prevRaw);
+      if (prev?.user?.id && prev.user.id !== session.user.id) {
+        USER_SCOPED_LOCAL_KEYS.forEach((k) => localStorage.removeItem(k));
+        del('studyhub-query-cache').catch(() => {});
+        pruneForeignSyncItems(session.user.id).catch(() => {});
+      }
+    }
+
     const snapshot = {
       user: {
         id: session.user.id,
@@ -21,6 +57,24 @@ export function saveOfflineSessionSnapshot(session) {
     localStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(snapshot));
   } catch (err) {
     console.warn('[authGuard] Could not save offline session snapshot:', err);
+  }
+}
+
+/**
+ * Race supabase.auth.getSession() against a short timeout so flaky/dead
+ * mobile networks ("lie-fi") never stall application startup.
+ */
+export async function getSessionWithTimeout(timeoutMs = 2500) {
+  try {
+    const result = await Promise.race([
+      supabase.auth.getSession(),
+      new Promise((resolve) =>
+        setTimeout(() => resolve({ data: { session: null }, timedOut: true }), timeoutMs)
+      ),
+    ]);
+    return result;
+  } catch (err) {
+    return { data: { session: null }, error: err };
   }
 }
 

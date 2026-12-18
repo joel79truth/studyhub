@@ -7,8 +7,9 @@ const renderInline = (text) => {
     if (m[1]) out.push(<strong key={m.index} style={{ fontWeight: 700, color: '#000000' }}>{m[1]}</strong>);
     if (m[2]) out.push(
       <code key={m.index} style={{
-        background: '#f1f5f9', padding: '1px 5px', borderRadius: 3,
-        fontFamily: 'monospace', fontSize: '.9em', color: '#000000',
+        background: '#f1f5f9', padding: '1px 5px', borderRadius: 4,
+        fontFamily: 'var(--mono)', fontVariantNumeric: 'tabular-nums slashed-zero',
+        fontSize: '.9em', color: '#000000',
       }}>{m[2]}</code>
     );
     last = m.index + m[0].length;
@@ -23,8 +24,8 @@ export default function MiniMarkdown({ content }) {
       {content.split('\n').map((line, i) => {
         if (line.startsWith('> '))
           return (
-            <blockquote key={i} style={{
-              borderLeft: '3px solid #1d4ed8', paddingLeft: 12,
+            <blockquote key={i} className="sh-quote" style={{
+              borderLeft: '3px solid #2563eb', paddingLeft: 20,
               margin: '8px 0', color: '#000000', fontStyle: 'italic',
             }}>
               <span style={{ fontSize: 13.5, color: '#000000' }}>{renderInline(line.slice(2))}</span>

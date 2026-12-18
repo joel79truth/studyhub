@@ -47,6 +47,7 @@ function MoreSheet({ open, onClose, onNavigate }) {
       {/* Backdrop */}
       <div
         onClick={onClose}
+        className="sh-fade-in"
         style={{
           position: 'fixed', inset: 0, zIndex: 49,
           background: 'rgba(15,23,42,0.45)',
@@ -54,22 +55,30 @@ function MoreSheet({ open, onClose, onNavigate }) {
         }}
       />
       {/* Sheet */}
-      <div style={{
-        position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50,
-        background: '#fff',
-        borderRadius: '20px 20px 0 0',
-        padding: '12px 16px calc(16px + env(safe-area-inset-bottom, 0px))',
-        boxShadow: '0 -4px 24px rgba(0,0,0,0.12)',
-      }}>
+      <div
+        className="sh-sheet-up"
+        style={{
+          position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50,
+          background: '#fff',
+          borderRadius: '20px 20px 0 0',
+          padding: '12px 16px calc(16px + env(safe-area-inset-bottom, 0px))',
+          boxShadow: '0 -8px 32px rgba(15,23,42,0.14)',
+        }}
+      >
         {/* Drag handle */}
         <div style={{ width: 40, height: 4, borderRadius: 2, background: '#e2e8f0', margin: '0 auto 16px' }} />
         {/* Close button */}
-        <button onClick={onClose} style={{
-          position: 'absolute', top: 14, right: 16,
-          background: '#f1f5f9', border: 'none', borderRadius: 10,
-          width: 32, height: 32, display: 'flex', alignItems: 'center',
-          justifyContent: 'center', cursor: 'pointer', color: '#64748b',
-        }}>
+        <button
+          onClick={onClose}
+          aria-label="Close navigation menu"
+          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          style={{
+            position: 'absolute', top: 14, right: 16,
+            background: '#f1f5f9', border: 'none', borderRadius: 10,
+            width: 36, height: 36, display: 'flex', alignItems: 'center',
+            justifyContent: 'center', cursor: 'pointer', color: '#475569',
+          }}
+        >
           <X size={16} />
         </button>
         {/* Nav items */}
@@ -77,14 +86,16 @@ function MoreSheet({ open, onClose, onNavigate }) {
           {all.map(({ to, icon: Icon, label }) => (
             <button key={to}
               onClick={() => { onNavigate(to); onClose(); }}
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               style={{
                 display: 'flex', alignItems: 'center', gap: 10,
                 padding: '12px 14px', borderRadius: 14,
                 background: '#f8fafc', border: '1px solid #e2e8f0',
-                textDecoration: 'none', color: '#1e293b',
-                fontSize: 14, fontWeight: 500, cursor: 'pointer',
-                fontFamily: "'Inter','Segoe UI',system-ui,sans-serif",
+                textDecoration: 'none', color: '#0f172a',
+                fontSize: 13.5, fontWeight: 600, cursor: 'pointer',
+                fontFamily: "var(--sans)",
                 width: '100%', textAlign: 'left',
+                whiteSpace: 'nowrap', minHeight: 48,
               }}
             >
               <span style={{
@@ -92,9 +103,9 @@ function MoreSheet({ open, onClose, onNavigate }) {
                 background: '#eff6ff', display: 'flex',
                 alignItems: 'center', justifyContent: 'center', flexShrink: 0,
               }}>
-                <Icon size={17} color="#2563eb" strokeWidth={1.75} />
+                <Icon size={17} color="#2563eb" strokeWidth={1.85} />
               </span>
-              {label}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
             </button>
           ))}
         </div>
@@ -158,9 +169,9 @@ export const BottomNav = memo(function BottomNav() {
             background: '#ffffff',
             borderRadius: 22,
             boxShadow:
-              '0 0 0 1px rgba(0,0,0,0.07), ' +
-              '0 4px 16px rgba(0,0,0,0.10), ' +
-              '0 10px 36px rgba(0,0,0,0.09)',
+              '0 0 0 1px rgba(15,23,42,0.06), ' +
+              '0 4px 16px rgba(15,23,42,0.09), ' +
+              '0 10px 36px rgba(15,23,42,0.08)',
             overflow: 'hidden',
           }}
         >
@@ -178,6 +189,7 @@ export const BottomNav = memo(function BottomNav() {
                   onPointerCancel={clearPressed}
                   onPointerLeave={clearPressed}
                   onClick={(e) => handleClick(to, e)}
+                  className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset rounded-xl"
                   style={{
                     flex: 1,
                     display: 'flex',
@@ -188,7 +200,6 @@ export const BottomNav = memo(function BottomNav() {
                     userSelect: 'none',
                     WebkitTapHighlightColor: 'transparent',
                     textDecoration: 'none',
-                    outline: 'none',
                     transform: isPressed ? 'scale(0.88)' : 'scale(1)',
                     transition: 'transform 0.10s ease',
                     cursor: 'pointer',
@@ -205,6 +216,7 @@ export const BottomNav = memo(function BottomNav() {
                           height: 32,
                           borderRadius: 16,
                           background: isActive ? '#2563eb' : 'transparent',
+                          boxShadow: isActive ? '0 2px 8px rgba(37, 99, 235, 0.28)' : 'none',
                           transition:
                             'background 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), ' +
                             'transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1)',
@@ -213,9 +225,9 @@ export const BottomNav = memo(function BottomNav() {
                       >
                         <Icon
                           size={20}
-                          strokeWidth={isActive ? 2.5 : 1.75}
+                          strokeWidth={isActive ? 2.5 : 1.85}
                           style={{
-                            color: isActive ? '#ffffff' : '#9ca3af',
+                            color: isActive ? '#ffffff' : '#64748b',
                             display: 'block',
                             transition: 'color 0.18s ease',
                             transform: isActive ? 'scale(0.96)' : 'scale(1)',
@@ -224,11 +236,12 @@ export const BottomNav = memo(function BottomNav() {
                       </div>
                       <span
                         style={{
-                          fontSize: 10.5,
+                          fontSize: 11,
                           lineHeight: 1,
-                          fontWeight: isActive ? 600 : 400,
-                          color: isActive ? '#2563eb' : '#9ca3af',
-                          letterSpacing: '0.02em',
+                          fontWeight: isActive ? 600 : 500,
+                          color: isActive ? '#2563eb' : '#64748b',
+                          letterSpacing: '0.01em',
+                          whiteSpace: 'nowrap',
                           transition: 'color 0.18s ease',
                         }}
                       >
@@ -243,6 +256,7 @@ export const BottomNav = memo(function BottomNav() {
             {/* ── More button ── */}
             <button
               onPointerDown={() => setMoreOpen(true)}
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset rounded-xl"
               style={{
                 flex: 1,
                 display: 'flex',
@@ -255,20 +269,20 @@ export const BottomNav = memo(function BottomNav() {
                 cursor: 'pointer',
                 userSelect: 'none',
                 WebkitTapHighlightColor: 'transparent',
-                outline: 'none',
               }}
               aria-label="More navigation options"
             >
               <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 width: 54, height: 32, borderRadius: 16,
-                background: moreOpen ? '#f1f5f9' : 'transparent',
+                background: moreOpen ? '#eff6ff' : 'transparent',
               }}>
-                <MoreHorizontal size={20} strokeWidth={1.75} style={{ color: '#9ca3af', display: 'block' }} />
+                <MoreHorizontal size={20} strokeWidth={1.85} style={{ color: moreOpen ? '#2563eb' : '#64748b', display: 'block' }} />
               </div>
               <span style={{
-                fontSize: 10.5, lineHeight: 1, fontWeight: 400,
-                color: '#9ca3af', letterSpacing: '0.02em',
+                fontSize: 11, lineHeight: 1, fontWeight: moreOpen ? 600 : 500,
+                color: moreOpen ? '#2563eb' : '#64748b', letterSpacing: '0.01em',
+                whiteSpace: 'nowrap',
               }}>
                 More
               </span>

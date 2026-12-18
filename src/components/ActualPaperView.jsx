@@ -704,16 +704,17 @@ export default function ActualPaperView({ paper, onSwitchToText, onAskPaper }) {
         </div>
         <h3 className="font-bold text-slate-800 text-base">No Scanned Image Attached</h3>
         <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-          The original scan file is not attached to this record, but all questions have been
-          digitally extracted and are available to read, solve, and study with AI.
+          The original scan file is not attached to this record.
         </p>
-        <button
-          onClick={onSwitchToText}
-          className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95"
-        >
-          <FileText className="w-4 h-4" />
-          Switch to Extracted Text
-        </button>
+        {onSwitchToText && (
+          <button
+            onClick={onSwitchToText}
+            className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95"
+          >
+            <FileText className="w-4 h-4" />
+            Switch to Extracted Text
+          </button>
+        )}
       </div>
     );
   }

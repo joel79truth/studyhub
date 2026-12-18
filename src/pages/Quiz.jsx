@@ -49,6 +49,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../supabase';
 import { getOfflineSessionSnapshot } from '../lib/authGuard';
 import { saveQuizBank, getQuizBank, enqueueSyncItem } from '../lib/storageCore';
+import { flushSyncQueue } from '../lib/syncManager';
 import 'katex/dist/katex.min.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -57,6 +58,7 @@ import TutorMarkdown from '../components/common/TutorMarkdown';
 import { API_BASE_URL } from '../lib/apiConfig';
 import { trackQuizCompleted } from '../lib/analytics';
 import { recordQuizResult } from '../services/learningIntelligence';
+import { trackNotificationEvent } from '../services/notificationService';
 
 import {
   BookOpen,
@@ -224,8 +226,14 @@ const enqueuePendingSubmission = (payload) => {
   const items = readPendingSubmissions();
   items.push({ ...payload, _queuedAt: Date.now() });
   writePendingSubmissions(items);
+  enqueueSyncItem('quiz_submission', payload, {
+    dedupeKey: payload?.questionId
+      ? `quiz:${payload.sessionId || 'anon'}:${payload.questionId}`
+      : undefined,
+  }).catch(() => {});
 };
 async function flushPendingSubmissions(baseUrl, token) {
+  await flushSyncQueue().catch(() => {});
   if (!token || !navigator.onLine) return { flushed: 0, remaining: readPendingSubmissions().length };
   const items = readPendingSubmissions();
   if (!items.length) return { flushed: 0, remaining: 0 };
@@ -791,6 +799,8 @@ const DisclosureToggle = ({ expanded, onClick, expandLabel, collapseLabel }) => 
 const Quiz = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const deepLinkHandledRef = useRef(false);
+  const activeNotifIdRef = useRef(null);
   const queryClient = useQueryClient();
   const [isPending, startTransition] = useTransition();
 
@@ -941,6 +951,7 @@ const Quiz = () => {
       percentage,
       mode: quizMode,
     });
+    trackNotificationEvent('quiz_completed', { notifId: activeNotifIdRef.current });
   }, [phase, results]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // â”€â”€ Derived data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1182,6 +1193,81 @@ const Quiz = () => {
     }
   }, [location, subjects]);
 
+  // Deep link handler for notification taps (?courseId=...&questionId=...&topic=...&notifId=...)
+  useEffect(() => {
+    if (deepLinkHandledRef.current || loading) return;
+    const params = new URLSearchParams(location.search);
+    const courseIdParam = params.get('courseId');
+    const questionIdParam = params.get('questionId');
+    const topicParam = params.get('topic');
+    const notifIdParam = params.get('notifId');
+
+    if (!courseIdParam && !questionIdParam) return;
+    deepLinkHandledRef.current = true;
+    if (notifIdParam) activeNotifIdRef.current = notifIdParam;
+
+    const launchDeepLinkedQuiz = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (!token) return;
+
+        const qsParams = new URLSearchParams({ mode: 'auto', count: '5' });
+        if (courseIdParam) qsParams.set('courseId', courseIdParam);
+        if (questionIdParam) qsParams.set('questionId', questionIdParam);
+        if (topicParam && !questionIdParam) qsParams.set('topic', topicParam);
+
+        const res = await fetch(`${API_BASE_URL}/api/exam/quiz?${qsParams.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const rawQs = data.questions || [];
+        if (!rawQs.length) {
+          if (courseIdParam && subjects[courseIdParam]) {
+            setCurrentSubjectId(courseIdParam);
+            startTransition(() => setScreen('setup'));
+          }
+          return;
+        }
+
+        const transformed = rawQs.map(r => {
+          if (r.question_type !== 'mcq') {
+            return {
+              id: r.id, question: r.question || '', question_type: r.question_type || 'structured',
+              options: [], correct_answer_index: null, answer: r.answer || '', explanation: r.explanation || '',
+              topic: r.topic || topicParam || '', course: r.course || 'StudyHub', marks: r.marks || 1,
+              latex_math: r.latex_math || null, smiles: r.smiles || null, image_url: r.image_url || null,
+            };
+          }
+          const rawOptions = [r.option_a, r.option_b, r.option_c, r.option_d].map(o => o || '');
+          const correctRawIndex = ['A', 'B', 'C', 'D'].indexOf((r.answer || '').trim().toUpperCase());
+          const shuffled = shuffle(rawOptions.map((text, i) => ({ text, wasCorrect: i === correctRawIndex })));
+          return {
+            id: r.id, question: r.question || '', question_type: 'mcq',
+            options: shuffled.map(o => o.text), correct_answer_index: shuffled.findIndex(o => o.wasCorrect),
+            answer: r.answer || '', explanation: r.explanation || '', topic: r.topic || topicParam || '',
+            course: r.course || 'StudyHub', marks: r.marks || 1,
+            latex_math: r.latex_math || null, smiles: r.smiles || null, image_url: r.image_url || null,
+          };
+        });
+
+        setCurrentSubjectId(courseIdParam || rawQs[0]?.course_id || null);
+        setQuizMode('study');
+        dispatch({ type: 'START', questions: transformed });
+        setTextAnswers({});
+        setImageData({});
+        resetStudyState();
+        trackNotificationEvent('quiz_started', { notifId: notifIdParam });
+        startTransition(() => setScreen('quiz'));
+      } catch (err) {
+        console.warn('[Quiz] Deep link launch failed:', err);
+      }
+    };
+
+    launchDeepLinkedQuiz();
+  }, [location.search, loading, subjects]);
+
   // ── Auth helper ──────────────────────────────────────────
   const getToken = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -1196,6 +1282,24 @@ const Quiz = () => {
     const now = Date.now();
     const CACHE_TTL = 5 * 60 * 1000;
     if (cached && (now - cached.timestamp < CACHE_TTL)) return cached.data;
+    const loadOfflineQuestions = async () => {
+      const fromLs = getOfflineQuizFallback(cacheKey, courseId);
+      if (fromLs && fromLs.length > 0) return fromLs;
+      const fromIdb = await getQuizBank(courseId || cacheKey);
+      if (fromIdb && fromIdb.length > 0) return fromIdb;
+      return [];
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const offlineQuestions = await loadOfflineQuestions();
+      if (offlineQuestions.length > 0) {
+        addToast('Playing saved offline questions', 'info');
+        return offlineQuestions;
+      }
+      addToast('You are offline. Connect once to save quizzes for this course.', 'error');
+      return [];
+    }
+
     try {
       const token = await getToken();
       if (!token) throw new Error('Not authenticated');
@@ -1225,12 +1329,13 @@ const Quiz = () => {
       });
       setQuizCacheEntry(cacheKey, { data: transformed, timestamp: now });
       saveOfflineQuizQuestions(cacheKey, courseId, transformed);
+      saveQuizBank(courseId || cacheKey, transformed).catch(() => {});
       return transformed;
     } catch (err) {
       console.warn('Adaptive quiz network failed, checking offline cache:', err);
-      const offlineQuestions = getOfflineQuizFallback(cacheKey, courseId);
+      const offlineQuestions = await loadOfflineQuestions();
       if (offlineQuestions && offlineQuestions.length > 0) {
-        addToast('⚡ Playing saved offline questions — offline mode', 'info');
+        addToast('Playing saved offline questions — offline mode', 'info');
         return offlineQuestions;
       }
       addToast(navigator.onLine ? 'Could not load quiz. Please try again.' : 'You are offline. Connect once to save quizzes.', 'error');

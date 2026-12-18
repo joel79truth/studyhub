@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { subscribeSyncStatus } from '../lib/syncManager';
+import { getOfflineSessionSnapshot } from '../lib/authGuard';
 import { shareStudyHub } from '../utils/shareApp';
 import { BottomNav } from './BottomNav';
 import {
@@ -30,7 +32,7 @@ import {
 // ─── Section Header ──────────────────────────────────────────
 const NavSection = ({ label, children }) => (
   <div className="space-y-1">
-    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-3 pb-1 select-none">
+    <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider px-3 pb-1 select-none">
       {label}
     </p>
     <ul className="space-y-0.5">{children}</ul>
@@ -133,6 +135,11 @@ export const AppShell = memo(function AppShell() {
   const isOnline = useOnlineStatus();
   const [wasOffline, setWasOffline] = useState(false);
   const [showReconnected, setShowReconnected] = useState(false);
+  const [syncState, setSyncState] = useState({ syncing: false, pendingCount: 0, authExpired: false });
+
+  useEffect(() => {
+    return subscribeSyncStatus(setSyncState);
+  }, []);
 
   useEffect(() => {
     if (!isOnline) {
@@ -167,11 +174,23 @@ export const AppShell = memo(function AppShell() {
     }
   });
 
-  // Sync latest user profile on mount
+  // Sync latest user profile on mount (skip network when offline)
   useEffect(() => {
     let isMounted = true;
     async function syncProfile() {
       try {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const snap = getOfflineSessionSnapshot();
+          if (isMounted && snap?.user) {
+            const rawName = snap.user.user_metadata?.full_name || snap.user.email?.split('@')[0] || 'Student';
+            setProfile((prev) => ({
+              ...prev,
+              displayName: prev.displayName === 'Student' ? rawName : prev.displayName,
+              initials: prev.initials === 'U' ? rawName.slice(0, 2).toUpperCase() : prev.initials,
+            }));
+          }
+          return;
+        }
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user) return;
         const { data } = await supabase
@@ -207,22 +226,44 @@ export const AppShell = memo(function AppShell() {
     return () => { isMounted = false; };
   }, []);
 
-  // Auto-collapse expanded tablet sidebar on navigation
+  // Auto-collapse expanded tablet sidebar on navigation & keep document.title in sync
   useEffect(() => {
     setTabletExpanded(false);
+    const ROUTE_TITLES = {
+      '/': 'Home',
+      '/papers': 'Past Papers',
+      '/programs': 'Study Notes',
+      '/course': 'Courses',
+      '/program-detail': 'Programme Details',
+      '/quiz': 'Smart Quiz',
+      '/timetable': 'Academic Calendar & Timetable',
+      '/tutorials': 'Tutorials',
+      '/request': 'Request Notes',
+      '/Request': 'Request Notes',
+      '/profile': 'Profile',
+      '/settings': 'Settings & Updates',
+      '/AiChat': 'StudyBot AI',
+      '/leaderboard': 'Leaderboard',
+    };
+    const match = Object.keys(ROUTE_TITLES).find((p) =>
+      p === '/' ? location.pathname === '/' : location.pathname.startsWith(p)
+    );
+    document.title = match
+      ? `${ROUTE_TITLES[match]} · StudyHub LUANAR`
+      : 'StudyHub LUANAR';
   }, [location.pathname]);
 
   const allNavItems = [...PRIMARY_NAV, ...SECONDARY_NAV, ...ACCOUNT_NAV];
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-900 antialiased font-sans">
+    <div className="flex h-screen h-[100svh] w-full overflow-hidden bg-slate-50 text-slate-900 antialiased font-sans">
       
       {/* ─── DESKTOP FULL SIDEBAR (≥1024px) ─── */}
       <aside
         className={[
           'hidden lg:flex flex-col w-[250px] flex-shrink-0',
           'h-full bg-white border-r border-slate-200/80',
-          'shadow-[1px_0_4px_0_rgba(0,0,0,0.02)] z-30',
+          'shadow-[1px_0_4px_0_rgba(15,23,42,0.03)] z-30',
         ].join(' ')}
       >
         {/* Brand header */}
@@ -231,12 +272,12 @@ export const AppShell = memo(function AppShell() {
             <img src="/images/luanar7.png" alt="LUANAR" className="w-full h-full object-cover" loading="eager" />
           </div>
           <div className="min-w-0">
-            <h1 className="font-bold leading-none text-[17px] text-slate-900 flex items-center gap-2" style={{ letterSpacing: '-0.01em' }}>
-              StudyHub
-              <span className="text-blue-600 bg-blue-50 font-bold text-[10px] px-2 py-0.5 rounded-full tracking-wider uppercase">
+            <div className="font-bold leading-none text-[17px] text-slate-900 flex items-center gap-2" style={{ letterSpacing: '-0.01em' }}>
+              <span>StudyHub</span>
+              <span className="text-blue-600 bg-blue-50 font-bold text-[10px] px-2 py-0.5 rounded-full tracking-wider uppercase whitespace-nowrap">
                 LUANAR
               </span>
-            </h1>
+            </div>
           </div>
         </div>
 
@@ -293,7 +334,7 @@ export const AppShell = memo(function AppShell() {
             <UserAvatar src={profile.profilePicSrc} initials={profile.initials} size={8} />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-slate-900 truncate leading-tight">{profile.displayName}</p>
-              <p className="text-[11px] text-slate-400 truncate leading-tight mt-0.5">{profile.role}</p>
+              <p className="text-xs text-slate-500 truncate leading-tight mt-0.5">{profile.role}</p>
             </div>
           </button>
         </div>
@@ -434,14 +475,34 @@ export const AppShell = memo(function AppShell() {
       {/* ─── MAIN CONTENT VIEWPORT ─── */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto relative">
         {!isOnline && (
-          <div className="bg-amber-600 text-white text-[11.5px] font-semibold py-1.5 px-3 text-center flex items-center justify-center gap-1.5 select-none shadow-sm z-30 flex-shrink-0">
+          <div className="bg-amber-600 text-white text-xs font-semibold py-1.5 px-3 text-center flex items-center justify-center gap-1.5 select-none shadow-sm z-30 flex-shrink-0">
             <span className="w-2 h-2 rounded-full bg-amber-200 animate-pulse" />
-            <span>Offline Mode &bull; Your saved notes, quizzes &amp; timetable are ready</span>
+            <span>
+              Offline Mode &bull; Saved notes &amp; quizzes ready
+              {syncState.pendingCount > 0 ? ` · ${syncState.pendingCount} queued` : ''}
+            </span>
           </div>
         )}
-        {showReconnected && (
-          <div className="bg-emerald-600 text-white text-[11.5px] font-semibold py-1.5 px-3 text-center flex items-center justify-center gap-1.5 select-none shadow-sm z-30 flex-shrink-0">
-            <span>&bull; Connection restored</span>
+        {isOnline && syncState.authExpired && syncState.pendingCount > 0 && (
+          <div className="bg-rose-600 text-white text-xs font-semibold py-1.5 px-3 text-center flex items-center justify-center gap-2 select-none shadow-sm z-30 flex-shrink-0">
+            <span>Session expired &bull; Sign in to sync {syncState.pendingCount} pending item{syncState.pendingCount === 1 ? '' : 's'}</span>
+            <button
+              onClick={() => navigate('/login')}
+              className="underline font-bold whitespace-nowrap hover:opacity-90"
+            >
+              Sign in
+            </button>
+          </div>
+        )}
+        {isOnline && !syncState.authExpired && syncState.syncing && (
+          <div className="bg-blue-600 text-white text-xs font-semibold py-1.5 px-3 text-center flex items-center justify-center gap-1.5 select-none shadow-sm z-30 flex-shrink-0">
+            <span className="w-2 h-2 rounded-full bg-blue-200 animate-ping" />
+            <span>Syncing {syncState.pendingCount || ''} offline change{syncState.pendingCount === 1 ? '' : 's'}…</span>
+          </div>
+        )}
+        {isOnline && !syncState.syncing && !syncState.authExpired && showReconnected && (
+          <div className="bg-emerald-600 text-white text-xs font-semibold py-1.5 px-3 text-center flex items-center justify-center gap-1.5 select-none shadow-sm z-30 flex-shrink-0">
+            <span>&bull; Back online{syncState.lastSyncedAt ? ' · Progress synced' : ''}</span>
           </div>
         )}
         <Outlet />

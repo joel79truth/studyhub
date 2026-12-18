@@ -1,64 +1,116 @@
 
- @tailwind base; 
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* -------- RESET -------- */
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-html,
-body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  overflow-x: hidden;
-}
-
-body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-}
-
-/* -------- ROOT (FULL WIDTH, NO GAPS) -------- */
-#root {
-  width: 100%;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  border-inline: none;          /* no side borders */
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-/* -------- STUDYHUB DESIGN TOKENS -------- */
+/* ==========================================================================
+   STUDYHUB LUANAR — CENTRAL DESIGN SYSTEM TOKENS
+   ========================================================================== */
 :root {
+  /* Primary Interactive Hue (Unified Blue) */
+  --brand-primary: #2563eb;
+  --brand-primary-hover: #1d4ed8;
+  --brand-primary-soft: #eff6ff;
+  --brand-primary-border: #bfdbfe;
+
+  /* LUANAR Institutional Accent */
   --brand-green: #024927;
   --brand-green-dark: #01331b;
   --brand-green-light: #0a6b3b;
   --brand-green-surface: #f0fdf4;
   --brand-green-border: #bbf7d0;
 
+  /* Surfaces & Borders */
   --surface-canvas: #f8fafc;
   --surface-card: #ffffff;
   --surface-subtle: #f1f5f9;
   --surface-border: #e2e8f0;
 
+  /* Content Hierarchy (WCAG AA+ contrast on light surfaces) */
   --content-title: #0f172a;
   --content-body: #334155;
-  --content-muted: #64748b;
-  --content-subtle: #94a3b8;
+  --content-muted: #475569;
+  --content-subtle: #64748b;
 
-  --radius-card: 18px;
+  /* Radii */
+  --radius-sm: 8px;
   --radius-button: 12px;
+  --radius-lg: 16px;
+  --radius-card: 18px;
+  --radius-sheet: 20px;
 
-  --shadow-resting: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
-  --shadow-hover: 0 4px 12px -2px rgba(0, 0, 0, 0.08), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
-  --shadow-raised: 0 12px 24px -4px rgba(0, 0, 0, 0.08), 0 4px 8px -2px rgba(0, 0, 0, 0.04);
+  /* Tinted Shadows */
+  --shadow-resting: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+  --shadow-hover: 0 6px 16px -3px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --shadow-raised: 0 14px 28px -6px rgba(15, 23, 42, 0.10), 0 4px 10px -2px rgba(15, 23, 42, 0.05);
+  --shadow-primary: 0 4px 14px -2px rgba(37, 99, 235, 0.28), 0 2px 6px -1px rgba(37, 99, 235, 0.16);
+
+  /* Typography */
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  color-scheme: light;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-x: clip;
+    font-family: var(--sans);
+    color: var(--content-body);
+    background-color: var(--surface-canvas);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    color: var(--content-title);
+  }
+
+  /* Preserve visible keyboard focus ring across all interactive elements */
+  :focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  /* Slashed zeros in code for 0 / O disambiguation */
+  code,
+  pre,
+  kbd,
+  samp,
+  .font-mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
+}
+
+/* -------- ROOT (FULL WIDTH, SVH VIEWPORT, NO GAPS) -------- */
+#root {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border-inline: none;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
 }
 
 /* Ensure bottom nav is strictly hidden on tablet and desktop (>= 768px) */
@@ -68,107 +120,48 @@ body {
   }
 }
 
-/* -------- LIGHT THEME VARIABLES -------- */
-:root {
-  --text: #000000;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px,
-    rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+/* -------- SHARED POLISH UTILITIES -------- */
+/* Hanging quotation mark treatment for academic citations & blockquotes */
+.sh-quote {
+  position: relative;
+  hanging-punctuation: first last;
+  padding-left: 1.25rem;
+}
+.sh-quote::before {
+  content: '“';
+  position: absolute;
+  left: -0.15rem;
+  top: -0.25rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.75rem;
+  line-height: 1;
+  color: var(--brand-primary);
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+/* Compositor-only group fade for overlays & sheets */
+@keyframes sh-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sh-sheet-up {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.sh-fade-in {
+  animation: sh-fade-in 0.18s var(--ease-out) both;
+}
+.sh-sheet-up {
+  animation: sh-sheet-up 0.22s var(--ease-out) both;
+}
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
+@media (prefers-reduced-motion: reduce) {
+  .sh-fade-in,
+  .sh-sheet-up {
+    animation: none !important;
   }
-}
-
-/* -------- DARK THEME VARIABLES -------- */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text:#000000;
-    --text-h: #08060d;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px,
-      rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-/* -------- TYPOGRAPHY -------- */
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
 }
 
 /* ==========================================================================

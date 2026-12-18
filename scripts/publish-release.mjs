@@ -34,15 +34,15 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
 }
 
 const BUCKET = 'app-updates';
-const VERSION_CODE = 25;
-const VERSION_NAME = '1.4.2';
+const VERSION_CODE = 27;
+const VERSION_NAME = '1.4.4';
 const APK_STORAGE_PATH = `studyhub-v${VERSION_NAME}-build${VERSION_CODE}.apk`;
 const APK_LOCAL_PATH = resolve(
   __dirname,
   '../android/app/build/outputs/apk/release/app-release.apk'
 );
 const RELEASE_NOTES =
-  'StudyHub v1.4.2 (build 25) - Fixed file upload and camera capture page reloads, monotonic upload progress with stage indicators, clutter-free full-screen Contributor Upload page, enhanced Past Papers document scanner, Semester 1-8 login dial with automatic Year 1 Basics selection, and security improvements.';
+  'StudyHub v1.4.4 (build 27) - Intelligent Student Engagement & Retention Notification System: habit-aware scheduling around your study routine, real question challenges from your enrolled courses with one-tap deep linking to Quiz, personality-driven reminders with rotation, quiet hours & customizable notification preferences in Settings, and engagement tracking.';
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);

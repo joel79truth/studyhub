@@ -119,6 +119,7 @@ export default function Login() {
 
   // ─── Initialize SocialLogin once (only on native) ───
   useEffect(() => {
+    document.title = 'Sign In · StudyHub LUANAR';
     const isCapacitor = typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.();
     if (isCapacitor) {
       SocialLogin.initialize({
@@ -569,7 +570,7 @@ export default function Login() {
   }, [studentProgram, studentYear, studentSemester]);
 
   return (
-    <div className="min-h-[100dvh] w-full flex flex-col justify-start sm:justify-center items-center bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-3 sm:p-5 overflow-y-auto overflow-x-hidden">
+    <div className="min-h-screen min-h-[100svh] w-full flex flex-col justify-start sm:justify-center items-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-3 sm:p-5 overflow-y-auto overflow-x-hidden">
       {/* Decorative ambient glowing backdrops */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-32 -left-32 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl animate-pulse" />
@@ -603,7 +604,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => { setRolePath('student'); setError(''); }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all select-none min-h-[42px] ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all select-none min-h-[44px] ${
               rolePath === 'student'
                 ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -616,9 +617,9 @@ export default function Login() {
           <button
             type="button"
             onClick={() => { setRolePath('lecturer'); setError(''); }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all select-none min-h-[42px] ${
+            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all select-none min-h-[44px] ${
               rolePath === 'lecturer'
-                ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >

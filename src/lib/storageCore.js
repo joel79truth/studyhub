@@ -147,6 +147,76 @@ export async function listDocumentIds() {
   }
 }
 
+/**
+ * Aggregate offline documents across the unified store and any legacy
+ * IndexedDB stores (studynotes-downloads, studyhub-offline) without
+ * double-counting by fileId.
+ */
+export async function listAllOfflineDocuments() {
+  const byId = new Map();
+  const coreDocs = await listDocuments();
+  for (const d of coreDocs) {
+    byId.set(String(d.fileId), {
+      fileId: String(d.fileId),
+      filename: d.filename || 'Document',
+      course: d.course || 'General',
+      size: d.size || d.blob?.size || 0,
+      downloadedAt: d.downloadedAt || 0,
+      fileType: d.fileType || 'pdf',
+    });
+  }
+
+  try {
+    const leg1 = await openDB('studynotes-downloads', 1).catch(() => null);
+    if (leg1 && leg1.objectStoreNames.contains('downloads')) {
+      const rows = await leg1.getAll('downloads');
+      for (const r of rows || []) {
+        const id = String(r.fileId);
+        if (!byId.has(id)) {
+          byId.set(id, {
+            fileId: id,
+            filename: r.filename || 'Document',
+            course: r.course || 'General',
+            size: r.size || r.blob?.size || 0,
+            downloadedAt: r.downloadedAt || 0,
+            fileType: r.fileType || 'pdf',
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const leg2 = await openDB('studyhub-offline', 1).catch(() => null);
+    if (leg2 && leg2.objectStoreNames.contains('cachedFiles')) {
+      const rows = await leg2.getAll('cachedFiles');
+      for (const r of rows || []) {
+        const id = String(r.fileId);
+        if (!byId.has(id)) {
+          byId.set(id, {
+            fileId: id,
+            filename: r.metadata?.fileName || r.metadata?.name || 'Document',
+            course: r.metadata?.course || 'General',
+            size: r.blob?.size || 0,
+            downloadedAt: r.metadata?.savedAt || 0,
+            fileType: r.metadata?.fileType || 'pdf',
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  return Array.from(byId.values());
+}
+
+export async function clearAllOfflineDocuments() {
+  const docs = await listAllOfflineDocuments();
+  for (const d of docs) {
+    await deleteDocument(d.fileId);
+  }
+  return docs.length;
+}
+
 // ─── Quiz Bank Store ─────────────────────────────────────────────────────────
 
 export async function saveQuizBank(courseId, questions) {
@@ -189,15 +259,44 @@ export async function getAllCachedQuizCourses() {
 
 // ─── Offline Sync Queue ─────────────────────────────────────────────────────
 
-export async function enqueueSyncItem(type, payload) {
+export function generateOperationId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `op_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Enqueue an offline mutation for background synchronization.
+ * Supports `dedupeKey` (replaces older pending item with same key) and
+ * `userId` (prevents cross-user replay on shared devices).
+ */
+export async function enqueueSyncItem(type, payload, options = {}) {
   const db = await getStorageCoreDB();
   if (!db) return null;
   try {
+    const operationId = options.operationId || payload?.operationId || generateOperationId();
+    const dedupeKey = options.dedupeKey || null;
+    const userId = options.userId || null;
+
+    if (dedupeKey) {
+      const existing = await db.getAll('syncQueue');
+      for (const row of existing) {
+        if (row.dedupeKey === dedupeKey && (!userId || !row.userId || row.userId === userId)) {
+          await db.delete('syncQueue', row.id);
+        }
+      }
+    }
+
     const id = await db.add('syncQueue', {
       type,
-      payload,
+      payload: { ...payload, operationId },
+      operationId,
+      dedupeKey,
+      userId,
       createdAt: Date.now(),
       attempts: 0,
+      lastAttemptAt: 0,
     });
     return id;
   } catch (err) {
@@ -224,7 +323,21 @@ export async function removeSyncItem(id) {
   } catch {}
 }
 
-export async function incrementSyncAttempts(id) {
+export async function pruneForeignSyncItems(currentUserId) {
+  if (!currentUserId) return;
+  const db = await getStorageCoreDB();
+  if (!db) return;
+  try {
+    const items = await db.getAll('syncQueue');
+    for (const item of items) {
+      if (item.userId && item.userId !== currentUserId) {
+        await db.delete('syncQueue', item.id);
+      }
+    }
+  } catch {}
+}
+
+export async function incrementSyncAttempts(id, lastError = '') {
   const db = await getStorageCoreDB();
   if (!db) return;
   try {
@@ -232,6 +345,7 @@ export async function incrementSyncAttempts(id) {
     if (item) {
       item.attempts = (item.attempts || 0) + 1;
       item.lastAttemptAt = Date.now();
+      if (lastError) item.lastError = String(lastError).slice(0, 200);
       await db.put('syncQueue', item);
     }
   } catch {}

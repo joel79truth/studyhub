@@ -22,12 +22,14 @@ import {
   X,
   ExternalLink,
   Home as HomeIcon,
+  Sparkles,
 } from 'lucide-react';
 import { cleanPhoto, buildA4PdfFromPages, warmScannerWorker } from '../services/scannerService';
 import { useUploadQueue } from '../hooks/useUploadQueue';
 import { generateFileThumbnail } from '../utils/thumbnailHelper';
 import { showNotificationBanner } from '../utils/notificationBannerService';
 import InAppCameraModal from '../components/InAppCameraModal';
+import AdminExtractTab from '../components/AdminExtractTab';
 import appLogo from '/images/luanar7.png';
 
 // Storage keys so lecturer form details survive tab switches, camera round-trips, or mobile restarts
@@ -88,6 +90,8 @@ export default function Upload({ isAdminMode = false }) {
     roleRef.current = role;
   }, [role]);
 
+  const showExtractTab = isAdminMode || role === 'admin' || location.pathname.includes('admin');
+
   // ── Tab & Mode State ────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState(() => {
     if (location.state?.defaultTab) return location.state.defaultTab;
@@ -95,6 +99,7 @@ export default function Upload({ isAdminMode = false }) {
     const stored = getSafeStored(STORAGE_KEY_TAB, 'notes');
     return ['notes', 'papers', 'tutorials'].includes(stored) ? stored : 'notes';
   });
+  const [unextractedCount, setUnextractedCount] = useState(null);
 
   const [paperMode, setPaperMode] = useState(() => {
     const stored = getSafeStored(STORAGE_KEY_PAPER_MODE, 'files');
@@ -897,8 +902,8 @@ export default function Upload({ isAdminMode = false }) {
               </div>
             )}
 
-            {/* Tab Navigation: Notes, Past Papers, Tutorials */}
-            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/75 rounded-2xl">
+            {/* Tab Navigation: Notes, Past Papers, Tutorials (+ Extract in Admin Mode) */}
+            <div className={`grid ${showExtractTab ? 'grid-cols-4' : 'grid-cols-3'} gap-1 p-1 bg-slate-200/75 rounded-2xl`}>
               <button
                 type="button"
                 onClick={() => setActiveTab('notes')}
@@ -937,8 +942,32 @@ export default function Upload({ isAdminMode = false }) {
                 <Layers size={15} className="flex-shrink-0" />
                 <span>Tutorials</span>
               </button>
+
+              {showExtractTab && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('extract')}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold transition-all select-none whitespace-nowrap min-h-[42px] ${
+                    activeTab === 'extract'
+                      ? 'bg-white text-amber-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Sparkles size={15} className="flex-shrink-0" />
+                  <span>Extract</span>
+                  {typeof unextractedCount === 'number' && unextractedCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-700">
+                      {unextractedCount}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
 
+            {activeTab === 'extract' && showExtractTab ? (
+              <AdminExtractTab onCountChange={setUnextractedCount} />
+            ) : (
+              <>
             {/* Step 1: Course Details */}
             <section className="bg-white rounded-2xl p-3.5 sm:p-5 border border-slate-200/90 shadow-xs space-y-3.5">
               <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -1691,6 +1720,8 @@ export default function Upload({ isAdminMode = false }) {
                   </p>
                 )}
               </section>
+            )}
+              </>
             )}
           </>
         )}

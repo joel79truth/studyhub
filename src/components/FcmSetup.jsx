@@ -5,6 +5,7 @@ import { app } from '../firebase';
 import { supabase } from '../supabase';
 import { API_BASE_URL } from '../lib/apiConfig';
 import { showNotificationBanner } from '../utils/notificationBannerService';
+import { trackNotificationEvent } from '../services/notificationService';
 
 const BASE_URL = API_BASE_URL;
 const VAPID_KEY = 'BKolFxr4YYRukImWVT8_YPOgyrIDk0y0xPvIS-FIwH6adpzl9fr8bvhLmfie-5KUyONylN7u96fgz4pbyrT5q6A';
@@ -29,7 +30,11 @@ async function saveTokenToServer(token, userId) {
   const res = await fetch(`${BASE_URL}/save-token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ token, program: profile?.program || null }),
+    body: JSON.stringify({
+      token,
+      program: profile?.program || null,
+      platform: Capacitor.isNativePlatform() ? 'android' : 'web',
+    }),
   });
   console.log('[FCM] save-token response status:', res.status);
   if (res.ok) localStorage.setItem('fcm_token', token);
@@ -92,13 +97,21 @@ async function registerNative(userId) {
       course: data.course,
       semester: data.semester,
       filename: data.filename,
+      topic: data.topic,
+      questionId: data.questionId,
+      notifId: data.notifId,
+      ctaLabel: data.ctaLabel,
       imageUrl: data.imageUrl || notification?.largeBody || null,
       url: data.url || '/',
     });
   });
   await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
     console.log('[FCM] push notification tapped:', action);
-    const url = action.notification?.data?.url;
+    const data = action.notification?.data || {};
+    if (data.notifId) {
+      trackNotificationEvent('opened', { notifId: data.notifId });
+    }
+    const url = data.url;
     if (url) {
       window.location.href = url;
     }
@@ -142,6 +155,10 @@ async function registerWeb(userId) {
         course: data.course,
         semester: data.semester,
         filename: data.filename,
+        topic: data.topic,
+        questionId: data.questionId,
+        notifId: data.notifId,
+        ctaLabel: data.ctaLabel,
         imageUrl: notif.image || notif.imageUrl || data.imageUrl || null,
         url: data.url || '/',
       });

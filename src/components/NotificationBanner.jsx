@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, X, ArrowRight, BookOpen, Layers } from 'lucide-react';
 import { subscribeNotificationBanner } from '../utils/notificationBannerService';
+import { trackNotificationEvent } from '../services/notificationService';
 
 export default function NotificationBanner() {
   const [notification, setNotification] = useState(null);
@@ -28,6 +29,10 @@ export default function NotificationBanner() {
       return;
     }
     const targetUrl = notification?.url;
+    const notifId = notification?.notifId;
+    if (notifId) {
+      trackNotificationEvent('opened', { notifId });
+    }
     dismiss();
     if (targetUrl) {
       if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
@@ -80,11 +85,19 @@ export default function NotificationBanner() {
 
   if (!notification) return null;
 
-  const isNotes = notification.type === 'notes' || (notification.uploadType && notification.uploadType.toLowerCase() === 'notes') || (notification.title && notification.title.toLowerCase().includes('note'));
-  const isPaper = notification.type === 'paper' || (notification.uploadType && notification.uploadType.toLowerCase().includes('paper')) || (notification.title && notification.title.toLowerCase().includes('paper'));
-  const isTutorial = notification.type === 'tutorial' || (notification.uploadType && notification.uploadType.toLowerCase() === 'tutorial') || (notification.title && notification.title.toLowerCase().includes('tutorial'));
+  const isEngagement = ['question_challenge', 'weak_topic', 'morning_plan', 'afternoon_quiz', 'evening_reflect', 'inactive_nudge', 'new_questions'].includes(notification.type);
+  const isNotes = !isEngagement && (notification.type === 'notes' || (notification.uploadType && notification.uploadType.toLowerCase() === 'notes') || (notification.title && notification.title.toLowerCase().includes('note')));
+  const isPaper = !isEngagement && (notification.type === 'paper' || (notification.uploadType && notification.uploadType.toLowerCase().includes('paper')) || (notification.title && notification.title.toLowerCase().includes('paper')));
+  const isTutorial = !isEngagement && (notification.type === 'tutorial' || (notification.uploadType && notification.uploadType.toLowerCase() === 'tutorial') || (notification.title && notification.title.toLowerCase().includes('tutorial')));
 
-  const badgeText = isNotes ? 'New Notes' : isTutorial ? 'New Tutorial' : isPaper ? 'Past Paper' : 'Upload';
+  const badgeText =
+    notification.type === 'question_challenge' ? 'Quick Challenge' :
+    notification.type === 'weak_topic' ? 'Topic Boost' :
+    notification.type === 'morning_plan' ? 'Morning Plan' :
+    notification.type === 'afternoon_quiz' ? 'Study Check' :
+    notification.type === 'evening_reflect' ? 'Evening Recap' :
+    notification.type === 'inactive_nudge' ? 'StudyHub' :
+    isNotes ? 'New Notes' : isTutorial ? 'New Tutorial' : isPaper ? 'Past Paper' : 'Upload';
   const rawTitle = notification.title || (isNotes ? 'New Notes Uploaded' : 'New Upload');
 
   // Program, course, semester
@@ -153,7 +166,18 @@ export default function NotificationBanner() {
             </div>
 
             {/* Prompt exact specification: "new notes uploaded for : program, course, semester and show the file name" */}
-            {isNotes ? (
+            {isEngagement ? (
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-white leading-snug">
+                  {rawTitle}
+                </p>
+                {notification.body && (
+                  <p className="text-xs text-slate-300 leading-relaxed line-clamp-3">
+                    {notification.body}
+                  </p>
+                )}
+              </div>
+            ) : isNotes ? (
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-slate-300 tracking-tight">
                   New notes uploaded for :
@@ -206,7 +230,7 @@ export default function NotificationBanner() {
             {/* Quick Action Button */}
             <div className="mt-2.5 flex items-center gap-2">
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-400 hover:text-blue-300 group transition-colors">
-                <span>{isNotes ? 'Open Notes' : 'View Item'}</span>
+                <span>{notification.ctaLabel || (isNotes ? 'Open Notes' : 'View Item')}</span>
                 <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
               </span>
             </div>

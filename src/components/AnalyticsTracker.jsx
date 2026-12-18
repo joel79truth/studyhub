@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { trackPageView, setAnalyticsUser } from '../lib/analytics';
 import { supabase } from '../supabase';
 import { Capacitor } from '@capacitor/core';
+import { trackNotificationEvent } from '../services/notificationService';
 
 function getActionFromPath(pathname) {
   if (pathname === '/') return { action: 'Browsing Home Dashboard', category: 'browse' };
@@ -134,6 +135,19 @@ export default function AnalyticsTracker() {
     const fullPath = location.pathname + location.search;
     trackPageView(fullPath, document.title);
 
+    // Track notification open when arriving via a deep-link containing ?notifId=
+    try {
+      const params = new URLSearchParams(location.search);
+      const notifId = params.get('notifId');
+      if (notifId) {
+        const seenKey = `notif_opened_${notifId}`;
+        if (!sessionStorage.getItem(seenKey)) {
+          sessionStorage.setItem(seenKey, '1');
+          trackNotificationEvent('opened', { notifId });
+        }
+      }
+    } catch {}
+
     // Reset custom action unless on same action
     customActionRef.current = null;
 
@@ -167,6 +181,7 @@ export default function AnalyticsTracker() {
       currentUserRef.current = user || null;
 
       if (user) {
+        trackNotificationEvent('activity_heartbeat');
         // Load profile info
         try {
           const { data: profile } = await supabase
@@ -218,6 +233,7 @@ export default function AnalyticsTracker() {
           .eq('id', currentUserRef.current.id)
           .then(() => {})
           .catch(() => {});
+        trackNotificationEvent('activity_heartbeat');
         syncPresence();
       }
     }, 5 * 60 * 1000);
